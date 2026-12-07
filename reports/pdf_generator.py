@@ -1,0 +1,686 @@
+"""Generate polished, downloadable LoveSync compatibility reports."""
+
+from __future__ import annotations
+
+from dataclasses import asdict, is_dataclass
+from datetime import date
+from html import escape
+from io import BytesIO
+from pathlib import Path
+from typing import Mapping, Optional, Protocol, Sequence
+
+import reportlab
+from reportlab.lib import colors
+from reportlab.lib.enums import TA_CENTER, TA_LEFT
+from reportlab.lib.pagesizes import letter
+from reportlab.lib.styles import ParagraphStyle, getSampleStyleSheet
+from reportlab.lib.units import inch
+from reportlab.pdfbase import pdfmetrics
+from reportlab.pdfbase.ttfonts import TTFont
+from reportlab.pdfgen.canvas import Canvas
+from reportlab.platypus import (
+    Flowable,
+    Paragraph,
+    SimpleDocTemplate,
+    Spacer,
+    Table,
+    TableStyle,
+)
+
+
+_PLUM = colors.HexColor("#3D2D3B")
+_BERRY = colors.HexColor("#714258")
+_SCORE = colors.HexColor("#8E4967")
+_BLUSH = colors.HexColor("#F5EFF7")
+_CREAM = colors.HexColor("#FFFAF8")
+_TEXT = colors.HexColor("#3D2D3B")
+_MUTED = colors.HexColor("#746A78")
+_BORDER = colors.HexColor("#E5D6E6")
+_FONT_FAMILY = "LoveSyncVera"
+_FONT_REGULAR = "LoveSyncVera"
+_FONT_BOLD = "LoveSyncVera-Bold"
+_FONT_ITALIC = "LoveSyncVera-Italic"
+_FONT_BOLD_ITALIC = "LoveSyncVera-BoldItalic"
+
+
+class _CompatibilityResults(Protocol):
+    """Structural type accepted for the dashboard's result bundle."""
+
+    love: object
+    personality: object
+    zodiac: object
+    insights: object
+
+
+def _register_fonts() -> set[int]:
+    """Register ReportLab's bundled Unicode-capable Vera font family."""
+    font_directory = Path(reportlab.__file__).resolve().parent / "fonts"
+    font_files = (
+        (_FONT_REGULAR, "Vera.ttf"),
+        (_FONT_BOLD, "VeraBd.ttf"),
+        (_FONT_ITALIC, "VeraIt.ttf"),
+        (_FONT_BOLD_ITALIC, "VeraBI.ttf"),
+    )
+    for font_name, filename in font_files:
+        if font_name not in pdfmetrics.getRegisteredFontNames():
+            pdfmetrics.registerFont(
+                TTFont(font_name, str(font_directory / filename))
+            )
+    pdfmetrics.registerFontFamily(
+        _FONT_FAMILY,
+        normal=_FONT_REGULAR,
+        bold=_FONT_BOLD,
+        italic=_FONT_ITALIC,
+        boldItalic=_FONT_BOLD_ITALIC,
+    )
+    font = pdfmetrics.getFont(_FONT_REGULAR)
+    return set(font.face.charWidths)
+
+
+_SUPPORTED_CHARACTERS = _register_fonts()
+
+
+class PDFGenerator:
+    """Create downloadable PDF reports from LoveSync engine results.
+
+    Missing result sections and malformed optional fields are displayed as
+    unavailable rather than preventing a report from being produced. Names
+    and the generation date are required to create a useful report.
+    """
+
+    DISCLAIMER = (
+        "For entertainment and reflection only. Compatibility scores and "
+        "zodiac interpretations are not scientific and do not predict "
+        "relationship outcomes."
+    )
+
+    def __init__(self) -> None:
+        """Prepare consistent typography and styles for each report."""
+        sample_styles = getSampleStyleSheet()
+        self._styles = {
+            "title": ParagraphStyle(
+                "LoveSyncTitle",
+                parent=sample_styles["Title"],
+                fontName=_FONT_BOLD,
+                fontSize=25,
+                leading=30,
+                textColor=colors.white,
+                alignment=TA_LEFT,
+                spaceAfter=2,
+            ),
+            "subtitle": ParagraphStyle(
+                "LoveSyncSubtitle",
+                parent=sample_styles["Normal"],
+                fontName=_FONT_REGULAR,
+                fontSize=10,
+                leading=14,
+                textColor=colors.white,
+            ),
+            "body": ParagraphStyle(
+                "LoveSyncBody",
+                parent=sample_styles["BodyText"],
+                fontName=_FONT_REGULAR,
+                fontSize=9.5,
+                leading=14,
+                textColor=_TEXT,
+                spaceAfter=5,
+            ),
+            "section": ParagraphStyle(
+                "LoveSyncSection",
+                parent=sample_styles["Heading2"],
+                fontName=_FONT_BOLD,
+                fontSize=13,
+                leading=17,
+                textColor=_PLUM,
+                spaceBefore=11,
+                spaceAfter=6,
+                keepWithNext=True,
+            ),
+            "bullet": ParagraphStyle(
+                "LoveSyncBullet",
+                parent=sample_styles["BodyText"],
+                fontName=_FONT_REGULAR,
+                fontSize=9.2,
+                leading=13,
+                textColor=_TEXT,
+                leftIndent=13,
+                firstLineIndent=-9,
+                spaceAfter=3,
+            ),
+            "score_label": ParagraphStyle(
+                "LoveSyncScoreLabel",
+                parent=sample_styles["Normal"],
+                fontName=_FONT_BOLD,
+                fontSize=7.5,
+                leading=10,
+                textColor=_MUTED,
+                alignment=TA_CENTER,
+            ),
+            "score_value": ParagraphStyle(
+                "LoveSyncScoreValue",
+                parent=sample_styles["Normal"],
+                fontName=_FONT_BOLD,
+                fontSize=16,
+                leading=21,
+                textColor=_SCORE,
+                alignment=TA_CENTER,
+            ),
+            "score_label_featured": ParagraphStyle(
+                "LoveSyncFeaturedScoreLabel",
+                parent=sample_styles["Normal"],
+                fontName=_FONT_BOLD,
+                fontSize=7.5,
+                leading=10,
+                textColor=colors.white,
+                alignment=TA_CENTER,
+            ),
+            "score_value_featured": ParagraphStyle(
+                "LoveSyncFeaturedScoreValue",
+                parent=sample_styles["Normal"],
+                fontName=_FONT_BOLD,
+                fontSize=18,
+                leading=22,
+                textColor=colors.white,
+                alignment=TA_CENTER,
+            ),
+            "small": ParagraphStyle(
+                "LoveSyncSmall",
+                parent=sample_styles["Normal"],
+                fontName=_FONT_REGULAR,
+                fontSize=8,
+                leading=11,
+                textColor=_MUTED,
+            ),
+            "trait": ParagraphStyle(
+                "LoveSyncTrait",
+                parent=sample_styles["Normal"],
+                fontName=_FONT_REGULAR,
+                fontSize=8.5,
+                leading=11,
+                textColor=_TEXT,
+            ),
+            "disclaimer": ParagraphStyle(
+                "LoveSyncDisclaimer",
+                parent=sample_styles["Normal"],
+                fontName=_FONT_ITALIC,
+                fontSize=8,
+                leading=11,
+                textColor=_MUTED,
+                alignment=TA_CENTER,
+            ),
+        }
+
+    def generate_report(
+        self,
+        first_name: str,
+        second_name: str,
+        results: Optional[Mapping[str, object] | _CompatibilityResults],
+        generated_at: Optional[date] = None,
+    ) -> bytes:
+        """Build a PDF report and return its bytes.
+
+        Args:
+            first_name: Display name of the first participant.
+            second_name: Display name of the second participant.
+            results: A dashboard result bundle, mapping, or ``None``.
+            generated_at: Optional date override, useful for reproducible
+                reports and tests.
+
+        Raises:
+            TypeError: If a name is not a string or the date is invalid.
+            ValueError: If either participant name is blank.
+        """
+        first = self._validate_name(first_name, "First")
+        second = self._validate_name(second_name, "Second")
+        report_date = generated_at or date.today()
+        if not isinstance(report_date, date):
+            raise TypeError("Report generation date must be a date.")
+
+        root = self._to_mapping(results)
+        love = self._to_mapping(root.get("love"))
+        personality = self._to_mapping(root.get("personality"))
+        zodiac = self._to_mapping(root.get("zodiac"))
+        insights = self._to_mapping(root.get("insights"))
+
+        component_scores = {
+            "Name connection": self._component_score(
+                "love", love, insights
+            ),
+            "Personality": self._component_score(
+                "personality", personality, insights
+            ),
+            "Zodiac": self._component_score("zodiac", zodiac, insights),
+        }
+        overall_score = self._score(insights.get("overall_score"))
+        if overall_score is None:
+            available_scores = [
+                score for score in component_scores.values()
+                if score is not None
+            ]
+            if available_scores:
+                overall_score = round(
+                    sum(available_scores) / len(available_scores)
+                )
+
+        stream = BytesIO()
+        document = SimpleDocTemplate(
+            stream,
+            pagesize=letter,
+            rightMargin=0.65 * inch,
+            leftMargin=0.65 * inch,
+            topMargin=0.62 * inch,
+            bottomMargin=0.68 * inch,
+            title="LoveSync Compatibility Report",
+            author="LoveSync",
+        )
+        story = self._build_story(
+            first,
+            second,
+            report_date,
+            overall_score,
+            component_scores,
+            love,
+            personality,
+            zodiac,
+            insights,
+            document.width,
+        )
+        document.build(
+            story,
+            onFirstPage=self._draw_footer,
+            onLaterPages=self._draw_footer,
+        )
+        return stream.getvalue()
+
+    def _build_story(
+        self,
+        first_name: str,
+        second_name: str,
+        report_date: date,
+        overall_score: Optional[int],
+        component_scores: Mapping[str, Optional[int]],
+        love: Mapping[str, object],
+        personality: Mapping[str, object],
+        zodiac: Mapping[str, object],
+        insights: Mapping[str, object],
+        page_width: float,
+    ) -> list[Flowable]:
+        story: list[Flowable] = [
+            self._hero(first_name, second_name, page_width),
+            Spacer(1, 13),
+            self._paragraph(
+                f"Report generated {report_date.strftime('%B %d, %Y')}",
+                "small",
+            ),
+            Spacer(1, 5),
+            self._score_table(overall_score, component_scores, page_width),
+            Spacer(1, 7),
+        ]
+
+        summary = self._optional_text(insights.get("summary"))
+        if summary:
+            story.append(self._section("Overall reflection"))
+            story.append(self._paragraph(summary, "body"))
+
+        self._append_bullets(
+            story,
+            "Strongest compatibility areas",
+            self._strings(insights.get("strongest_areas")),
+            "No standout areas are available in this report.",
+        )
+
+        personality_strengths = self._strings(
+            personality.get("matching_traits")
+        )
+        self._append_bullets(
+            story,
+            "Personality strengths",
+            personality_strengths,
+            "No shared personality strengths were reported.",
+        )
+        self._append_bullets(
+            story,
+            "Personality differences",
+            self._strings(personality.get("differing_traits")),
+            "No personality differences were reported.",
+        )
+
+        trait_scores = self._trait_scores(personality.get("trait_scores"))
+        if trait_scores:
+            story.append(self._section("Personality trait scores"))
+            story.append(self._trait_table(trait_scores, page_width))
+            story.append(Spacer(1, 5))
+
+        zodiac_details = self._zodiac_summary(zodiac)
+        story.append(self._section("Zodiac details"))
+        story.append(
+            self._paragraph(
+                zodiac_details or "Zodiac details are not available.",
+                "body",
+            )
+        )
+        elemental_similarity = self._optional_text(
+            zodiac.get("elemental_similarity")
+        )
+        explanation = self._optional_text(zodiac.get("explanation"))
+        for detail in (elemental_similarity, explanation):
+            if detail:
+                story.append(self._paragraph(detail, "body"))
+        self._append_bullets(
+            story,
+            "Zodiac strengths",
+            self._strings(zodiac.get("strengths")),
+            "No zodiac strengths were reported.",
+        )
+        self._append_bullets(
+            story,
+            "Zodiac challenges",
+            self._strings(zodiac.get("challenges")),
+            "No zodiac challenges were reported.",
+        )
+
+        self._append_bullets(
+            story,
+            "Different preferences",
+            self._strings(insights.get("preference_differences")),
+            "No notable preference differences were reported.",
+        )
+        for title, field in (
+            ("Positive insights", "positive_insights"),
+            ("Neutral reflections", "neutral_insights"),
+            ("Areas to nurture", "improvement_insights"),
+            ("Personalized suggestions", "suggestions"),
+        ):
+            self._append_bullets(
+                story,
+                title,
+                self._strings(insights.get(field)),
+                "No additional details are available.",
+            )
+
+        story.extend(
+            [
+                Spacer(1, 12),
+                self._paragraph(self.DISCLAIMER, "disclaimer"),
+            ]
+        )
+        return story
+
+    def _hero(
+        self,
+        first_name: str,
+        second_name: str,
+        page_width: float,
+    ) -> Table:
+        """Create the report's romantic title banner."""
+        title = self._paragraph("LoveSync", "title")
+        participants = self._paragraph(
+            f"A compatibility reflection for {first_name} & {second_name}",
+            "subtitle",
+        )
+        table = Table(
+            [[title], [participants]],
+            colWidths=[page_width],
+            hAlign="LEFT",
+        )
+        table.setStyle(
+            TableStyle(
+                [
+                    ("BACKGROUND", (0, 0), (-1, -1), _BERRY),
+                    ("LEFTPADDING", (0, 0), (-1, -1), 18),
+                    ("RIGHTPADDING", (0, 0), (-1, -1), 18),
+                    ("TOPPADDING", (0, 0), (-1, 0), 15),
+                    ("BOTTOMPADDING", (0, 0), (-1, 0), 3),
+                    ("TOPPADDING", (0, 1), (-1, 1), 1),
+                    ("BOTTOMPADDING", (0, 1), (-1, 1), 15),
+                ]
+            )
+        )
+        return table
+
+    def _score_table(
+        self,
+        overall_score: Optional[int],
+        component_scores: Mapping[str, Optional[int]],
+        page_width: float,
+    ) -> Table:
+        labels = ("Overall", *component_scores.keys())
+        scores: tuple[Optional[int], ...] = (
+            overall_score,
+            *component_scores.values(),
+        )
+        cells = [
+            [
+                self._paragraph(labels[0].upper(), "score_label_featured"),
+                *[
+                    self._paragraph(label.upper(), "score_label")
+                    for label in labels[1:]
+                ],
+            ],
+            [
+                self._paragraph(
+                    f"{scores[0]}%" if scores[0] is not None else "N/A",
+                    "score_value_featured",
+                ),
+                *[
+                    self._paragraph(
+                        f"{score}%" if score is not None else "N/A",
+                        "score_value",
+                    )
+                    for score in scores[1:]
+                ],
+            ],
+        ]
+        table = Table(
+            cells,
+            colWidths=[page_width / len(labels)] * len(labels),
+            hAlign="LEFT",
+        )
+        table.setStyle(
+            TableStyle(
+                [
+                    ("BACKGROUND", (0, 0), (-1, -1), _BLUSH),
+                    ("BACKGROUND", (0, 0), (0, -1), _BERRY),
+                    ("BOX", (0, 0), (-1, -1), 0.6, _BORDER),
+                    ("INNERGRID", (0, 0), (-1, -1), 0.4, _BORDER),
+                    ("TOPPADDING", (0, 0), (-1, 0), 10),
+                    ("BOTTOMPADDING", (0, 0), (-1, 0), 2),
+                    ("TOPPADDING", (0, 1), (-1, 1), 2),
+                    ("BOTTOMPADDING", (0, 1), (-1, 1), 10),
+                ]
+            )
+        )
+        return table
+
+    def _trait_table(
+        self,
+        scores: Sequence[tuple[str, int]],
+        page_width: float,
+    ) -> Table:
+        rows = [
+            [
+                self._paragraph(self._clean_text(trait), "trait"),
+                self._paragraph(f"{score}%", "trait"),
+            ]
+            for trait, score in scores
+        ]
+        table = Table(
+            rows,
+            colWidths=[page_width * 0.78, page_width * 0.22],
+            hAlign="LEFT",
+        )
+        table.setStyle(
+            TableStyle(
+                [
+                    ("BACKGROUND", (0, 0), (-1, -1), _CREAM),
+                    ("TEXTCOLOR", (0, 0), (-1, -1), _TEXT),
+                    ("ALIGN", (1, 0), (1, -1), "RIGHT"),
+                    ("LINEBELOW", (0, 0), (-1, -2), 0.35, _BORDER),
+                    ("LEFTPADDING", (0, 0), (-1, -1), 8),
+                    ("RIGHTPADDING", (0, 0), (-1, -1), 8),
+                    ("TOPPADDING", (0, 0), (-1, -1), 5),
+                    ("BOTTOMPADDING", (0, 0), (-1, -1), 5),
+                ]
+            )
+        )
+        return table
+
+    def _append_bullets(
+        self,
+        story: list[Flowable],
+        title: str,
+        items: Sequence[str],
+        empty_message: str,
+    ) -> None:
+        story.append(self._section(title))
+        if not items:
+            story.append(self._paragraph(empty_message, "body"))
+            return
+        for item in items:
+            story.append(
+                Paragraph(
+                    self._escape(item),
+                    self._styles["bullet"],
+                    bulletText=self._escape("•"),
+                )
+            )
+
+    def _section(self, title: str) -> Paragraph:
+        return self._paragraph(title, "section")
+
+    def _paragraph(self, text: str, style: str) -> Paragraph:
+        return Paragraph(
+            self._escape(text),
+            self._styles[style],
+        )
+
+    def _clean_text(self, text: str) -> str:
+        """Replace glyphs missing from the embedded font and escape markup."""
+        normalized = " ".join(text.split())
+        supported = "".join(
+            character
+            if ord(character) in _SUPPORTED_CHARACTERS
+            else "?"
+            for character in normalized
+        )
+        return escape(supported)
+
+    def _escape(self, text: str) -> str:
+        return self._clean_text(text)
+
+    @staticmethod
+    def _validate_name(name: str, label: str) -> str:
+        if not isinstance(name, str):
+            raise TypeError(f"{label} participant name must be a string.")
+        name = name.strip()
+        if not name:
+            raise ValueError(f"{label} participant name cannot be empty.")
+        return name
+
+    @staticmethod
+    def _to_mapping(value: object) -> Mapping[str, object]:
+        if isinstance(value, Mapping):
+            return value
+        if is_dataclass(value) and not isinstance(value, type):
+            converted = asdict(value)
+            if isinstance(converted, Mapping):
+                return converted
+        return {}
+
+    @staticmethod
+    def _score(value: object) -> Optional[int]:
+        if (
+            isinstance(value, bool)
+            or not isinstance(value, int)
+            or not 0 <= value <= 100
+        ):
+            return None
+        return value
+
+    @classmethod
+    def _component_score(
+        cls,
+        engine_name: str,
+        engine: Mapping[str, object],
+        insights: Mapping[str, object],
+    ) -> Optional[int]:
+        engine_scores = cls._to_mapping(insights.get("engine_scores"))
+        score = cls._score(engine_scores.get(engine_name))
+        return (
+            score
+            if score is not None
+            else cls._score(engine.get("score"))
+        )
+
+    @staticmethod
+    def _optional_text(value: object) -> str:
+        return value.strip() if isinstance(value, str) else ""
+
+    @staticmethod
+    def _strings(value: object) -> tuple[str, ...]:
+        if isinstance(value, (str, bytes)) or not isinstance(value, Sequence):
+            return ()
+        return tuple(
+            item.strip()
+            for item in value
+            if isinstance(item, str) and item.strip()
+        )
+
+    @classmethod
+    def _trait_scores(cls, value: object) -> tuple[tuple[str, int], ...]:
+        scores = cls._to_mapping(value)
+        return tuple(
+            (trait, score)
+            for trait, raw_score in scores.items()
+            if isinstance(trait, str)
+            and (score := cls._score(raw_score)) is not None
+        )
+
+    @staticmethod
+    def _zodiac_summary(zodiac: Mapping[str, object]) -> str:
+        sign1 = zodiac.get("sign1")
+        sign2 = zodiac.get("sign2")
+        element1 = zodiac.get("element1")
+        element2 = zodiac.get("element2")
+        modality1 = zodiac.get("modality1")
+        modality2 = zodiac.get("modality2")
+        if not isinstance(sign1, str) or not isinstance(sign2, str):
+            return ""
+        first_details = ", ".join(
+            item for item in (element1, modality1) if isinstance(item, str)
+        )
+        second_details = ", ".join(
+            item for item in (element2, modality2) if isinstance(item, str)
+        )
+        first = f"{sign1} ({first_details})" if first_details else sign1
+        second = f"{sign2} ({second_details})" if second_details else sign2
+        return f"{first} and {second}"
+
+    def _draw_footer(
+        self,
+        canvas: Canvas,
+        document: SimpleDocTemplate,
+    ) -> None:
+        """Draw a restrained footer on each page."""
+        canvas.saveState()
+        canvas.setStrokeColor(_BORDER)
+        canvas.setLineWidth(0.6)
+        canvas.line(
+            document.leftMargin,
+            0.52 * inch,
+            document.pagesize[0] - document.rightMargin,
+            0.52 * inch,
+        )
+        canvas.setFillColor(_MUTED)
+        canvas.setFont(_FONT_REGULAR, 7.5)
+        canvas.drawString(
+            document.leftMargin,
+            0.34 * inch,
+            "LoveSync  ·  Entertainment and reflection",
+        )
+        canvas.drawRightString(
+            document.pagesize[0] - document.rightMargin,
+            0.34 * inch,
+            f"Page {document.page}",
+        )
+        canvas.restoreState()
