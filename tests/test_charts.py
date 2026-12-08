@@ -32,6 +32,8 @@ render_compatibility_charts(
     assert all(isinstance(figure, go.Figure) for figure in figures)
     assert list(figures[0].data[0].x) == ["Name", "Personality"]
     assert list(figures[0].data[0].y) == [82, 91]
+    assert figures[0].layout.transition.duration == 420
+    assert figures[0].layout.transition.easing == "cubic-in-out"
     assert list(figures[1].data[0].r) == [88, 76, 88]
     assert descriptions == [
         "Calculated scores for Name and Personality.",

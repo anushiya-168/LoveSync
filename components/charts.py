@@ -49,7 +49,12 @@ def render_compatibility_charts(
             margin={"l": 16, "r": 16, "t": 28, "b": 12},
             bargap=0.38,
             showlegend=False,
+            transition={"duration": 420, "easing": "cubic-in-out"},
             font={"color": foreground},
+            hoverlabel={
+                "bgcolor": "#332536" if is_dark_theme else "#FFFFFF",
+                "font": {"color": foreground},
+            },
             paper_bgcolor="rgba(0,0,0,0)",
             plot_bgcolor="rgba(0,0,0,0)",
             yaxis={
@@ -72,7 +77,7 @@ def render_compatibility_charts(
             st.plotly_chart(
                 figure,
                 width="stretch",
-                config={"displayModeBar": False, "displaylogo": False},
+                config={"displayModeBar": "hover", "displaylogo": False},
                 key="compatibility_scores_chart",
                 alt=f"Calculated scores for {' and '.join(names)}.",
             )
@@ -101,7 +106,12 @@ def render_compatibility_charts(
             height=390,
             margin={"l": 54, "r": 54, "t": 42, "b": 42},
             showlegend=False,
+            transition={"duration": 420, "easing": "cubic-in-out"},
             font={"color": foreground},
+            hoverlabel={
+                "bgcolor": "#332536" if is_dark_theme else "#FFFFFF",
+                "font": {"color": foreground},
+            },
             paper_bgcolor="rgba(0,0,0,0)",
             plot_bgcolor="rgba(0,0,0,0)",
             polar={
@@ -130,7 +140,7 @@ def render_compatibility_charts(
             st.plotly_chart(
                 figure,
                 width="stretch",
-                config={"displayModeBar": False, "displaylogo": False},
+                config={"displayModeBar": "hover", "displaylogo": False},
                 key="personality_alignment_chart",
                 alt="Personality alignment across assessed relationship traits.",
             )

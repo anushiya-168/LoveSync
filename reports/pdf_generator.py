@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import asdict, is_dataclass
-from datetime import date
+from datetime import date, datetime, time
 from html import escape
 from io import BytesIO
 from pathlib import Path
@@ -20,6 +20,7 @@ from reportlab.pdfbase.ttfonts import TTFont
 from reportlab.pdfgen.canvas import Canvas
 from reportlab.platypus import (
     Flowable,
+    PageBreak,
     Paragraph,
     SimpleDocTemplate,
     Spacer,
@@ -41,6 +42,12 @@ _FONT_REGULAR = "LoveSyncVera"
 _FONT_BOLD = "LoveSyncVera-Bold"
 _FONT_ITALIC = "LoveSyncVera-Italic"
 _FONT_BOLD_ITALIC = "LoveSyncVera-BoldItalic"
+_RASI_SOURCE_LABELS = {
+    "exact": "Calculated from exact birth time",
+    "date_based": "Calculated from the full local birth date",
+    "manual": "Manually selected",
+    "uncertain": "Uncertain without exact birth time",
+}
 
 
 class _CompatibilityResults(Protocol):
@@ -80,6 +87,55 @@ def _register_fonts() -> set[int]:
 _SUPPORTED_CHARACTERS = _register_fonts()
 
 
+class _ScoreBarChart(Flowable):
+    """Draw a compact, printable bar chart from reported component scores."""
+
+    def __init__(self, scores: Mapping[str, Optional[int]]) -> None:
+        super().__init__()
+        self.scores = tuple(scores.items())
+        self._row_height = 0.34 * inch
+        self.height = max(1, len(self.scores)) * self._row_height
+
+    def wrap(self, avail_width: float, avail_height: float) -> tuple[float, float]:
+        self.width = avail_width
+        return self.width, self.height
+
+    def draw(self) -> None:
+        label_width = min(1.65 * inch, self.width * 0.32)
+        value_width = min(0.7 * inch, self.width * 0.16)
+        bar_x = label_width + 7
+        bar_width = max(1, self.width - bar_x - value_width - 12)
+        canvas = self.canv
+
+        for index, (label, score) in enumerate(self.scores):
+            center_y = self.height - (index + 0.5) * self._row_height
+            canvas.setFillColor(_TEXT)
+            canvas.setFont(_FONT_REGULAR, 8.5)
+            canvas.drawString(0, center_y - 3, label)
+
+            canvas.setFillColor(_BLUSH)
+            canvas.roundRect(bar_x, center_y - 4, bar_width, 8, 4, fill=1, stroke=0)
+            if score is not None:
+                canvas.setFillColor(_SCORE)
+                canvas.roundRect(
+                    bar_x,
+                    center_y - 4,
+                    bar_width * score / 100,
+                    8,
+                    4,
+                    fill=1,
+                    stroke=0,
+                )
+
+            canvas.setFillColor(_TEXT)
+            canvas.setFont(_FONT_BOLD, 8.5)
+            canvas.drawRightString(
+                self.width,
+                center_y - 3,
+                f"{score}%" if score is not None else "N/A",
+            )
+
+
 class PDFGenerator:
     """Create downloadable PDF reports from LoveSync engine results.
 
@@ -108,6 +164,60 @@ class PDFGenerator:
                 textColor=colors.white,
                 alignment=TA_LEFT,
                 spaceAfter=2,
+            ),
+            "cover_eyebrow": ParagraphStyle(
+                "LoveSyncCoverEyebrow",
+                parent=sample_styles["Normal"],
+                fontName=_FONT_BOLD,
+                fontSize=8,
+                leading=11,
+                textColor=_BERRY,
+                alignment=TA_CENTER,
+                spaceAfter=3,
+            ),
+            "cover_date": ParagraphStyle(
+                "LoveSyncCoverDate",
+                parent=sample_styles["Normal"],
+                fontName=_FONT_REGULAR,
+                fontSize=9,
+                leading=12,
+                textColor=_MUTED,
+                alignment=TA_CENTER,
+            ),
+            "cover_name": ParagraphStyle(
+                "LoveSyncCoverName",
+                parent=sample_styles["Heading2"],
+                fontName=_FONT_BOLD,
+                fontSize=16,
+                leading=20,
+                textColor=_PLUM,
+                spaceAfter=5,
+            ),
+            "cover_label": ParagraphStyle(
+                "LoveSyncCoverLabel",
+                parent=sample_styles["Normal"],
+                fontName=_FONT_BOLD,
+                fontSize=7,
+                leading=9,
+                textColor=_BERRY,
+                spaceBefore=5,
+                spaceAfter=1,
+            ),
+            "cover_detail": ParagraphStyle(
+                "LoveSyncCoverDetail",
+                parent=sample_styles["Normal"],
+                fontName=_FONT_REGULAR,
+                fontSize=8,
+                leading=11,
+                textColor=_TEXT,
+            ),
+            "cover_rasi": ParagraphStyle(
+                "LoveSyncCoverRasi",
+                parent=sample_styles["Normal"],
+                fontName=_FONT_BOLD,
+                fontSize=11,
+                leading=14,
+                textColor=_SCORE,
             ),
             "subtitle": ParagraphStyle(
                 "LoveSyncSubtitle",
@@ -258,7 +368,7 @@ class PDFGenerator:
             pagesize=letter,
             rightMargin=0.65 * inch,
             leftMargin=0.65 * inch,
-            topMargin=0.62 * inch,
+            topMargin=0.72 * inch,
             bottomMargin=0.68 * inch,
             title="LoveSync Compatibility Report",
             author="LoveSync",
@@ -268,9 +378,9 @@ class PDFGenerator:
             second,
             report_date,
             component_scores,
+            rasi_comparison,
             love,
             personality,
-            rasi_comparison,
             insights,
             document.width,
         )
@@ -287,23 +397,37 @@ class PDFGenerator:
         second_name: str,
         report_date: date,
         component_scores: Mapping[str, Optional[int]],
+        rasi_comparison: Mapping[str, object],
         love: Mapping[str, object],
         personality: Mapping[str, object],
-        rasi_comparison: Mapping[str, object],
         insights: Mapping[str, object],
         page_width: float,
     ) -> list[Flowable]:
-        story: list[Flowable] = [
-            self._hero(first_name, second_name, page_width),
-            Spacer(1, 13),
-            self._paragraph(
-                f"Report generated {report_date.strftime('%B %d, %Y')}",
-                "small",
-            ),
-            Spacer(1, 5),
-            self._score_table(component_scores, page_width),
-            Spacer(1, 7),
-        ]
+        first_chart = self._to_mapping(rasi_comparison.get("first"))
+        second_chart = self._to_mapping(rasi_comparison.get("second"))
+        story: list[Flowable] = self._cover_page(
+            first_name,
+            second_name,
+            report_date,
+            first_chart,
+            second_chart,
+            page_width,
+        )
+        story.extend(
+            [
+                PageBreak(),
+                self._section("Compatibility overview"),
+                self._paragraph(
+                    "Name and personality scores are shown separately from "
+                    "the unscored Vedic Rasi comparison.",
+                    "body",
+                ),
+                self._score_table(component_scores, page_width),
+                Spacer(1, 7),
+                _ScoreBarChart(component_scores),
+                Spacer(1, 7),
+            ]
+        )
 
         summary = self._optional_text(insights.get("summary"))
         if summary:
@@ -341,12 +465,18 @@ class PDFGenerator:
 
         rasi_details = self._rasi_summary(rasi_comparison)
         story.append(self._section("Vedic Janma Rasi (Moon sign)"))
-        story.append(
-            self._paragraph(
-                rasi_details or "Janma Rasi details are not available.",
-                "body",
+        if rasi_details:
+            story.extend(
+                self._paragraph(line, "body")
+                for line in rasi_details.splitlines()
             )
-        )
+        else:
+            story.append(
+                self._paragraph(
+                    "Janma Rasi details are not available.",
+                    "body",
+                )
+            )
 
         self._append_bullets(
             story,
@@ -374,6 +504,165 @@ class PDFGenerator:
             ]
         )
         return story
+
+    def _cover_page(
+        self,
+        first_name: str,
+        second_name: str,
+        report_date: date,
+        first_chart: Mapping[str, object],
+        second_chart: Mapping[str, object],
+        page_width: float,
+    ) -> list[Flowable]:
+        card_gap = 12
+        card_width = (page_width - card_gap) / 2
+        participant_cards = Table(
+            [
+                [
+                    self._participant_card(
+                        "Participant 1", first_name, first_chart, card_width
+                    ),
+                    "",
+                    self._participant_card(
+                        "Participant 2", second_name, second_chart, card_width
+                    ),
+                ]
+            ],
+            colWidths=[card_width, card_gap, card_width],
+            hAlign="LEFT",
+        )
+        participant_cards.setStyle(
+            TableStyle(
+                [
+                    ("VALIGN", (0, 0), (-1, -1), "TOP"),
+                    ("LEFTPADDING", (0, 0), (-1, -1), 0),
+                    ("RIGHTPADDING", (0, 0), (-1, -1), 0),
+                    ("TOPPADDING", (0, 0), (-1, -1), 0),
+                    ("BOTTOMPADDING", (0, 0), (-1, -1), 0),
+                ]
+            )
+        )
+        return [
+            Spacer(1, 0.35 * inch),
+            self._hero(first_name, second_name, page_width),
+            Spacer(1, 0.3 * inch),
+            self._paragraph("A PERSONAL CONNECTION REPORT", "cover_eyebrow"),
+            self._paragraph(
+                f"Prepared {report_date.strftime('%B %d, %Y')}",
+                "cover_date",
+            ),
+            Spacer(1, 0.18 * inch),
+            participant_cards,
+            Spacer(1, 0.25 * inch),
+            self._paragraph(
+                "Moon positions use Swiss Ephemeris with Lahiri "
+                "(Chitrapaksha) sidereal ayanamsa. Unknown birth time may "
+                "leave a Janma Rasi uncertain; possible signs are shown "
+                "rather than assumed.",
+                "disclaimer",
+            ),
+        ]
+
+    def _participant_card(
+        self,
+        participant_label: str,
+        name: str,
+        details: Mapping[str, object],
+        width: float,
+    ) -> Table:
+        raw_date = details.get("birth_date")
+        if isinstance(raw_date, (date, datetime)):
+            birth_date = raw_date.strftime("%B %d, %Y")
+        elif isinstance(raw_date, str) and raw_date.strip():
+            normalized_date = raw_date.strip()
+            try:
+                birth_date = date.fromisoformat(normalized_date).strftime(
+                    "%B %d, %Y"
+                )
+            except ValueError:
+                birth_date = normalized_date
+        else:
+            birth_date = "Not provided"
+
+        raw_time = details.get("birth_time")
+        if isinstance(raw_time, time):
+            birth_time = raw_time.strftime("%H:%M:%S")
+        elif isinstance(raw_time, str) and raw_time.strip():
+            birth_time = raw_time.strip()
+        else:
+            birth_time = "Unknown birth time"
+
+        location_parts = (
+            details.get("city"),
+            details.get("state"),
+            details.get("country"),
+        )
+        location = ", ".join(
+            str(part).strip()
+            for part in location_parts
+            if isinstance(part, str) and part.strip()
+        ) or "Birthplace unavailable"
+        timezone_name = details.get("timezone_name")
+        timezone_text = (
+            str(timezone_name)
+            if isinstance(timezone_name, str) and timezone_name.strip()
+            else "Timezone unavailable"
+        )
+
+        sign = details.get("janma_rasi")
+        possible_rasis = self._strings(details.get("possible_rasis"))
+        if isinstance(sign, str) and sign.strip():
+            rasi_text = sign.strip()
+        elif possible_rasis:
+            rasi_text = "Possible Rasis: " + ", ".join(possible_rasis)
+        else:
+            rasi_text = "Janma Rasi unavailable"
+        source = details.get("source")
+        source_text = (
+            _RASI_SOURCE_LABELS.get(source, "Calculation source unavailable")
+            if isinstance(source, str)
+            else "Calculation source unavailable"
+        )
+
+        rows = [
+            [self._paragraph(participant_label.upper(), "cover_eyebrow")],
+            [self._paragraph(name, "cover_name")],
+            [self._paragraph("BIRTH DETAILS", "cover_label")],
+            [
+                self._paragraph(
+                    f"{birth_date} · {birth_time}",
+                    "cover_detail",
+                )
+            ],
+            [self._paragraph(location, "cover_detail")],
+            [
+                self._paragraph(
+                    f"Local timezone: {timezone_text}",
+                    "cover_detail",
+                )
+            ],
+            [self._paragraph("VEDIC JANMA RASI", "cover_label")],
+            [self._paragraph(rasi_text, "cover_rasi")],
+            [self._paragraph(source_text, "cover_detail")],
+        ]
+        card = Table(rows, colWidths=[width], hAlign="LEFT")
+        card.setStyle(
+            TableStyle(
+                [
+                    ("BACKGROUND", (0, 0), (-1, -1), _CREAM),
+                    ("BOX", (0, 0), (-1, -1), 0.7, _BORDER),
+                    ("ROUNDEDCORNERS", [10, 10, 10, 10]),
+                    ("LEFTPADDING", (0, 0), (-1, -1), 13),
+                    ("RIGHTPADDING", (0, 0), (-1, -1), 13),
+                    ("TOPPADDING", (0, 0), (-1, 0), 13),
+                    ("BOTTOMPADDING", (0, 0), (-1, 0), 3),
+                    ("TOPPADDING", (0, 1), (-1, -1), 4),
+                    ("BOTTOMPADDING", (0, 1), (-1, -1), 4),
+                    ("BOTTOMPADDING", (0, -1), (-1, -1), 13),
+                ]
+            )
+        )
+        return card
 
     def _hero(
         self,
@@ -417,17 +706,24 @@ class PDFGenerator:
         cells = [
             [
                 *[
-                    self._paragraph(label.upper(), "score_label")
-                    for label in labels
+                    self._paragraph(
+                        label.upper(),
+                        "score_label_featured" if index == 0 else "score_label",
+                    )
+                    for index, label in enumerate(labels)
                 ],
             ],
             [
                 *[
                     self._paragraph(
                         f"{score}%" if score is not None else "N/A",
-                        "score_value",
+                        (
+                            "score_value_featured"
+                            if index == 0
+                            else "score_value"
+                        ),
                     )
-                    for score in scores
+                    for index, score in enumerate(scores)
                 ],
             ],
         ]
@@ -667,7 +963,8 @@ class PDFGenerator:
                 "confirmed Rasi."
             )
         lines.append(
-            "Moon longitude uses Lahiri (Chitrapaksha) ayanamsa. "
+            "Moon longitude uses Swiss Ephemeris with Lahiri "
+            "(Chitrapaksha) ayanamsa. "
             "No traditional porutham score or full Kundali match is provided."
         )
         return "\n".join(lines)
@@ -677,14 +974,35 @@ class PDFGenerator:
         canvas: Canvas,
         document: SimpleDocTemplate,
     ) -> None:
-        """Draw a restrained footer on each page."""
+        """Draw consistent LoveSync headers, footers, and page numbers."""
         canvas.saveState()
+        page_width, page_height = document.pagesize
+        canvas.setFillColor(_BERRY)
+        canvas.setFont(_FONT_BOLD, 8.5)
+        canvas.drawString(
+            document.leftMargin,
+            page_height - 0.42 * inch,
+            "LoveSync",
+        )
+        canvas.setFillColor(_MUTED)
+        canvas.setFont(_FONT_REGULAR, 7.5)
+        canvas.drawRightString(
+            page_width - document.rightMargin,
+            page_height - 0.42 * inch,
+            "Compatibility reflection",
+        )
         canvas.setStrokeColor(_BORDER)
         canvas.setLineWidth(0.6)
         canvas.line(
             document.leftMargin,
+            page_height - 0.53 * inch,
+            page_width - document.rightMargin,
+            page_height - 0.53 * inch,
+        )
+        canvas.line(
+            document.leftMargin,
             0.52 * inch,
-            document.pagesize[0] - document.rightMargin,
+            page_width - document.rightMargin,
             0.52 * inch,
         )
         canvas.setFillColor(_MUTED)

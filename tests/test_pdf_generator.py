@@ -1,6 +1,10 @@
 from datetime import date, datetime, time, timezone
+from types import SimpleNamespace
+from unittest.mock import Mock
 
 import pytest
+from reportlab.lib.pagesizes import letter
+from reportlab.lib.units import inch
 from reportlab.platypus import Paragraph, Table
 
 from components.dashboard import build_compatibility_report
@@ -60,6 +64,31 @@ def compatibility_bundle(monkeypatch):
     )
 
 
+def _capture_report_content(monkeypatch):
+    original_build = pdf_module.SimpleDocTemplate.build
+    content = []
+    charts = []
+
+    def collect_content(document, flowables, **kwargs):
+        def collect(flowable):
+            if isinstance(flowable, Paragraph):
+                content.append(flowable.getPlainText())
+            elif isinstance(flowable, Table):
+                for row in flowable._cellvalues:
+                    for cell in row:
+                        if isinstance(cell, (Paragraph, Table)):
+                            collect(cell)
+            elif isinstance(flowable, pdf_module._ScoreBarChart):
+                charts.append(flowable)
+
+        for flowable in flowables:
+            collect(flowable)
+        return original_build(document, flowables, **kwargs)
+
+    monkeypatch.setattr(pdf_module.SimpleDocTemplate, "build", collect_content)
+    return content, charts
+
+
 def test_generates_pdf_bytes_from_existing_engine_results(compatibility_bundle):
     pdf = PDFGenerator().generate_report(
         compatibility_bundle.first_name,
@@ -72,31 +101,14 @@ def test_generates_pdf_bytes_from_existing_engine_results(compatibility_bundle):
     assert pdf.startswith(b"%PDF-")
     assert b"%%EOF" in pdf[-32:]
     assert len(pdf) > 2_000
-    assert b"/Type /Page" in pdf
+    assert pdf.count(b"/Type /Page") >= 3
 
 
 def test_report_uses_janma_rasi_without_unavailable_personality(
     compatibility_bundle,
     monkeypatch,
 ):
-    original_build = pdf_module.SimpleDocTemplate.build
-    content = []
-
-    def collect_content(document, flowables, **kwargs):
-        def collect(flowable):
-            if isinstance(flowable, Paragraph):
-                content.append(flowable.getPlainText())
-            elif isinstance(flowable, Table):
-                for row in flowable._cellvalues:
-                    for cell in row:
-                        if isinstance(cell, (Paragraph, Table)):
-                            collect(cell)
-
-        for flowable in flowables:
-            collect(flowable)
-        return original_build(document, flowables, **kwargs)
-
-    monkeypatch.setattr(pdf_module.SimpleDocTemplate, "build", collect_content)
+    content, charts = _capture_report_content(monkeypatch)
     pdf = PDFGenerator().generate_report(
         compatibility_bundle.first_name,
         compatibility_bundle.second_name,
@@ -110,8 +122,90 @@ def test_report_uses_janma_rasi_without_unavailable_personality(
     assert compatibility_bundle.rasi_comparison.second.janma_rasi in report_text
     assert "Vedic Janma Rasi" in report_text
     assert "Basic Rasi compatibility result (unscored)" in report_text
+    assert "PARTICIPANT 1" in report_text
+    assert "PARTICIPANT 2" in report_text
+    assert "March 21, 1990" in report_text
+    assert "Chennai, India" in report_text
+    assert "Asia/Kolkata" in report_text
+    assert "Calculated from exact birth time" in report_text
+    assert "Swiss Ephemeris" in report_text
+    assert any(line.startswith("First participant:") for line in content)
+    assert any(line.startswith("Second participant:") for line in content)
+    assert len(charts) == 1
+    assert charts[0].scores == (
+        ("Name connection", compatibility_bundle.love["score"]),
+    )
+    assert pdf.count(b"/Type /Page") >= 3
     assert "Zodiac details" not in report_text
     assert "Personality" not in report_text
+
+
+def test_report_cover_preserves_uncertain_rasi_details(monkeypatch):
+    content, _ = _capture_report_content(monkeypatch)
+    pdf = PDFGenerator().generate_report(
+        "Alex",
+        "Jordan",
+        {
+            "love": {"score": 82},
+            "rasi_comparison": {
+                "first": {
+                    "janma_rasi": None,
+                    "possible_rasis": ["Simmam", "Kanni"],
+                    "source": "uncertain",
+                    "birth_date": "2024-01-02",
+                    "birth_time": None,
+                    "city": "Chennai",
+                    "country": "India",
+                    "timezone_name": "Asia/Kolkata",
+                },
+                "second": {
+                    "janma_rasi": "Meenam",
+                    "possible_rasis": ["Meenam"],
+                    "source": "manual",
+                    "birth_date": "1992-07-23",
+                    "birth_time": None,
+                    "city": "Mumbai",
+                    "country": "India",
+                    "timezone_name": "Asia/Kolkata",
+                },
+            },
+            "insights": {
+                "overall_score": 82,
+                "engine_scores": {"love": 82},
+            },
+        },
+        generated_at=date(2025, 1, 2),
+    )
+
+    report_text = " ".join(content)
+    assert pdf.startswith(b"%PDF-")
+    assert "Possible Rasis: Simmam, Kanni" in report_text
+    assert "Uncertain without exact birth time" in report_text
+    assert "Unknown birth time" in report_text
+    assert "cannot be confirmed" in report_text
+    assert "Meenam" in report_text
+
+
+def test_pdf_page_chrome_has_brand_header_and_page_number():
+    canvas = Mock()
+    document = SimpleNamespace(
+        pagesize=letter,
+        leftMargin=0.65 * inch,
+        rightMargin=0.65 * inch,
+        page=3,
+    )
+
+    PDFGenerator()._draw_footer(canvas, document)
+
+    assert "LoveSync" in [
+        call.args[2] for call in canvas.drawString.call_args_list
+    ]
+    assert "Compatibility reflection" in [
+        call.args[2] for call in canvas.drawRightString.call_args_list
+    ]
+    assert "Page 3" in [
+        call.args[2] for call in canvas.drawRightString.call_args_list
+    ]
 
 
 def test_accepts_mapping_results_and_unicode_participant_names():

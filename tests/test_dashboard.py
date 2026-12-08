@@ -234,6 +234,11 @@ def test_streamlit_app_submits_and_saves_report(tmp_path, monkeypatch):
     assert "Basic Rasi compatibility result (unscored)" in {
         header.value for header in app.subheader
     }
+    assert any(
+        'role="meter"' in element.value
+        and f'aria-valuenow="{bundle.love["score"]}"' in element.value
+        for element in app.html
+    )
     assert app.success
     assert len(app.download_button) == 1
     history = DatabaseManager(database_path).get_history()

@@ -468,3 +468,92 @@
         transition: none;
     }
 }
+
+.lovesync-score-meter {
+    width: 100%;
+    height: 0.62rem;
+    margin: 0.55rem 0 0.35rem;
+    overflow: hidden;
+    border-radius: 999px;
+    background: #eadfe9;
+}
+
+.lovesync-score-meter--dark {
+    background: #514451;
+}
+
+.lovesync-score-meter__fill {
+    display: block;
+    width: var(--score-width);
+    height: 100%;
+    border-radius: inherit;
+    background: linear-gradient(90deg, #a95f80, #8370a6);
+    transform: scaleX(0);
+    transform-origin: left center;
+    animation: lovesync-score-reveal 850ms cubic-bezier(0.2, 0.75, 0.3, 1) 120ms both;
+}
+
+.st-key-name_connection_card,
+.st-key-connection_summary_card,
+.st-key-vedic_rasi_panel,
+.st-key-participant_one_rasi_card,
+.st-key-participant_two_rasi_card,
+.st-key-compatibility_chart_card,
+.st-key-personality_chart_card {
+    animation: lovesync-card-enter 440ms cubic-bezier(0.2, 0.7, 0.25, 1) both;
+    transition: box-shadow 180ms ease, transform 180ms ease;
+}
+
+.st-key-connection_summary_card {
+    animation-delay: 70ms;
+}
+
+.st-key-participant_one_rasi_card {
+    animation-delay: 60ms;
+}
+
+.st-key-participant_two_rasi_card {
+    animation-delay: 120ms;
+}
+
+.st-key-name_connection_card:hover,
+.st-key-connection_summary_card:hover,
+.st-key-participant_one_rasi_card:hover,
+.st-key-participant_two_rasi_card:hover,
+.st-key-compatibility_chart_card:hover,
+.st-key-personality_chart_card:hover {
+    transform: translateY(-2px);
+    box-shadow: 0 16px 34px rgba(76, 48, 77, 0.13);
+}
+
+@keyframes lovesync-score-reveal {
+    to {
+        transform: scaleX(1);
+    }
+}
+
+@keyframes lovesync-card-enter {
+    from {
+        opacity: 0;
+        transform: translateY(8px);
+    }
+
+    to {
+        opacity: 1;
+        transform: translateY(0);
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .lovesync-score-meter__fill,
+    .st-key-name_connection_card,
+    .st-key-connection_summary_card,
+    .st-key-vedic_rasi_panel,
+    .st-key-participant_one_rasi_card,
+    .st-key-participant_two_rasi_card,
+    .st-key-compatibility_chart_card,
+    .st-key-personality_chart_card {
+        animation: none;
+        transition: none;
+    }
+}

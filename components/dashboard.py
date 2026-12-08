@@ -227,6 +227,31 @@ def render_result_summary(bundle: CompatibilityBundle) -> None:
                 ),
                 border=False,
             )
+            score = insights.overall_score
+            if (
+                isinstance(score, int)
+                and not isinstance(score, bool)
+                and 0 <= score <= 100
+            ):
+                theme_variant = (
+                    " lovesync-score-meter--dark"
+                    if getattr(st.context.theme, "type", "light") == "dark"
+                    else ""
+                )
+                st.html(
+                    f"""
+                    <div class="lovesync-score-meter{theme_variant}"
+                         role="meter"
+                         aria-label="Name connection score"
+                         aria-valuemin="0"
+                         aria-valuemax="100"
+                         aria-valuenow="{score}"
+                         aria-valuetext="{score} percent">
+                      <span class="lovesync-score-meter__fill"
+                            style="--score-width: {score}%"></span>
+                    </div>
+                    """
+                )
             st.caption("A playful name-based score, separate from astrology.")
     with context:
         with st.container(
@@ -320,6 +345,11 @@ def render_janma_rasi_details(bundle: CompatibilityBundle) -> None:
                     border=True,
                     key=card_key,
                 ):
+                    st.caption(
+                        bundle.first_name
+                        if label == "First participant"
+                        else bundle.second_name
+                    )
                     display_rasi = (
                         chart.janma_rasi
                         if chart.janma_rasi is not None
