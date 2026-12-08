@@ -110,41 +110,86 @@ def build_compatibility_report(
 
 
 def render_header() -> None:
-    """Render the branded hero and three compatibility feature cards."""
+    """Render the LoveSync brand, hero, and compatibility feature cards."""
     stylesheet = _load_stylesheet()
+    theme_variant = (
+        " lovesync-hero--dark"
+        if getattr(st.context.theme, "type", "light") == "dark"
+        else ""
+    )
     st.html(
         f"""
         <style>{stylesheet}</style>
-        <section class="lovesync-hero" aria-labelledby="lovesync-hero-title">
-          <p class="lovesync-hero__brand">LoveSync · a thoughtful connection explorer</p>
-          <h1 class="lovesync-hero__title" id="lovesync-hero-title">
-            Discover Your Connection
-          </h1>
-          <p class="lovesync-hero__description">
-            Explore a name connection and your Vedic Moon signs.
-          </p>
-          <a class="lovesync-hero__cta" href="#analysis">Start Analysis</a>
+        <section class="lovesync-hero{theme_variant}"
+                 aria-labelledby="lovesync-hero-title">
+          <div class="lovesync-hero__brandbar">
+            <span class="lovesync-hero__mark" aria-hidden="true">
+              <span class="lovesync-hero__mark-glyph">♡</span>
+            </span>
+            <span class="lovesync-hero__wordmark">LoveSync</span>
+            <span class="lovesync-hero__brand-note">
+              A thoughtful connection explorer
+            </span>
+          </div>
+          <div class="lovesync-hero__body">
+            <div class="lovesync-hero__copy">
+              <p class="lovesync-hero__eyebrow">
+                Vedic astrology · name-based insights
+              </p>
+              <h1 class="lovesync-hero__title" id="lovesync-hero-title">
+                Discover Your<br>
+                <span>Cosmic Connection</span>
+              </h1>
+              <p class="lovesync-hero__description">
+                Explore a playful name connection and your Vedic Moon signs,
+                with thoughtful insights that keep the focus on understanding
+                each other.
+              </p>
+              <a class="lovesync-hero__cta" href="#analysis">
+                Explore Compatibility
+                <span aria-hidden="true">→</span>
+              </a>
+              <p class="lovesync-hero__note">
+                Birth time is optional · No traditional porutham score is
+                claimed
+              </p>
+            </div>
+            <div class="lovesync-hero__art" aria-hidden="true">
+              <span class="lovesync-hero__art-orbit lovesync-hero__art-orbit--outer"></span>
+              <span class="lovesync-hero__art-orbit lovesync-hero__art-orbit--inner"></span>
+              <span class="lovesync-hero__art-spark lovesync-hero__art-spark--one">✦</span>
+              <span class="lovesync-hero__art-spark lovesync-hero__art-spark--two">✧</span>
+              <span class="lovesync-hero__art-heart">♡</span>
+              <span class="lovesync-hero__art-chip lovesync-hero__art-chip--one">
+                Name connection
+              </span>
+              <span class="lovesync-hero__art-chip lovesync-hero__art-chip--two">
+                Janma Rasi
+              </span>
+            </div>
+          </div>
           <div class="lovesync-feature-grid" role="list"
                aria-label="LoveSync compatibility perspectives">
             <article class="lovesync-feature" role="listitem">
-              <p class="lovesync-feature__eyebrow">01 · Name</p>
+              <p class="lovesync-feature__eyebrow">01 · Connection</p>
               <h2 class="lovesync-feature__title">A playful first spark</h2>
               <p class="lovesync-feature__copy">
-                A consistent, name-based compatibility score.
+                A separate, lighthearted score based on your names.
               </p>
             </article>
             <article class="lovesync-feature" role="listitem">
-              <p class="lovesync-feature__eyebrow">02 · Birth details</p>
+              <p class="lovesync-feature__eyebrow">02 · Vedic astrology</p>
               <h2 class="lovesync-feature__title">Find your Janma Rasi</h2>
               <p class="lovesync-feature__copy">
-                Calculate each sidereal Moon sign using Lahiri ayanamsa.
+                Explore sidereal Moon signs using Lahiri ayanamsa.
               </p>
             </article>
             <article class="lovesync-feature" role="listitem">
-              <p class="lovesync-feature__eyebrow">03 · Insights</p>
+              <p class="lovesync-feature__eyebrow">03 · Reflection</p>
               <h2 class="lovesync-feature__title">A thoughtful perspective</h2>
               <p class="lovesync-feature__copy">
-                Review shared strengths, differences, and suggestions.
+                Review strengths and areas to nurture—without invented
+                astrology scores.
               </p>
             </article>
           </div>
@@ -163,10 +208,16 @@ def _load_stylesheet() -> str:
 def render_result_summary(bundle: CompatibilityBundle) -> None:
     """Render the separate name-based score and its contextual summary."""
     insights = bundle.insights
-    st.subheader("Your connection at a glance")
+    st.subheader(
+        "Your connection at a glance",
+        icon=":material/auto_awesome:",
+    )
     overview, context = st.columns([1, 2], gap="large")
     with overview:
-        with st.container(border=True):
+        with st.container(
+            border=True,
+            key="name_connection_card",
+        ):
             st.metric(
                 "Name connection",
                 (
@@ -178,7 +229,12 @@ def render_result_summary(bundle: CompatibilityBundle) -> None:
             )
             st.caption("A playful name-based score, separate from astrology.")
     with context:
-        st.write(insights.summary)
+        with st.container(
+            border=True,
+            key="connection_summary_card",
+        ):
+            st.caption("A thoughtful overview")
+            st.write(insights.summary)
 
 
 def render_insight_sections(bundle: CompatibilityBundle) -> None:
@@ -186,7 +242,10 @@ def render_insight_sections(bundle: CompatibilityBundle) -> None:
     result = bundle.insights
     left, right = st.columns(2, gap="large")
     with left:
-        with st.container(border=True):
+        with st.container(
+            border=True,
+            key="insights_strengths_card",
+        ):
             st.subheader("Shared strengths", icon=":material/favorite:")
             _render_bullets(
                 result.strongest_areas, "No standout areas available."
@@ -201,7 +260,10 @@ def render_insight_sections(bundle: CompatibilityBundle) -> None:
                 "More results will add context to this reflection.",
             )
     with right:
-        with st.container(border=True):
+        with st.container(
+            border=True,
+            key="insights_reflections_card",
+        ):
             st.subheader("Different preferences")
             _render_bullets(
                 result.preference_differences,
@@ -232,29 +294,50 @@ def _render_bullets(items: Tuple[str, ...], empty_message: str) -> None:
 def render_janma_rasi_details(bundle: CompatibilityBundle) -> None:
     """Render confirmed or possible Vedic Moon signs without porutham scores."""
     comparison = bundle.rasi_comparison
-    with st.container(border=True):
+    with st.container(border=True, key="vedic_rasi_panel"):
         st.subheader("Vedic Janma Rasi", icon=":material/auto_awesome:")
+        st.caption(
+            "Each sign is calculated independently using the participant's "
+            "birth details and Lahiri sidereal positions."
+        )
         sign_columns = st.columns(2)
-        for column, label, chart in (
-            (sign_columns[0], "First participant", comparison.first),
-            (sign_columns[1], "Second participant", comparison.second),
+        for column, label, chart, card_key in (
+            (
+                sign_columns[0],
+                "First participant",
+                comparison.first,
+                "participant_one_rasi_card",
+            ),
+            (
+                sign_columns[1],
+                "Second participant",
+                comparison.second,
+                "participant_two_rasi_card",
+            ),
         ):
             with column:
-                display_rasi = (
-                    chart.janma_rasi
-                    if chart.janma_rasi is not None
-                    else "Uncertain"
-                )
-                st.metric(label, display_rasi, border=False)
-                st.caption(_rasi_source_label(chart.source))
-                if chart.janma_rasi is None:
-                    st.write(
-                        "Possible Rasis: "
-                        + ", ".join(chart.possible_rasis)
+                with st.container(
+                    border=True,
+                    key=card_key,
+                ):
+                    display_rasi = (
+                        chart.janma_rasi
+                        if chart.janma_rasi is not None
+                        else "Uncertain"
                     )
-                st.caption(_birth_chart_caption(chart))
+                    st.metric(label, display_rasi, border=False)
+                    st.caption(_rasi_source_label(chart.source))
+                    if chart.janma_rasi is None:
+                        st.write(
+                            "Possible Rasis: "
+                            + ", ".join(chart.possible_rasis)
+                        )
+                    st.caption(_birth_chart_caption(chart))
         if comparison.first.is_confirmed and comparison.second.is_confirmed:
-            st.subheader("Basic Rasi compatibility result (unscored)")
+            st.subheader(
+                "Basic Rasi compatibility result (unscored)",
+                icon=":material/check_circle:",
+            )
             st.write(
                 f"Both Janma Rasis are confirmed: "
                 f"{comparison.first.janma_rasi} and "
@@ -347,7 +430,10 @@ def render_match_history(
     ):
         raise ValueError("History page size must be a positive integer.")
 
-    st.subheader("Match history")
+    st.subheader(
+        "Match history",
+        icon=":material/history:",
+    )
     with st.form("history_search_form", enter_to_submit=False):
         search_column, search_action = st.columns([4, 1])
         with search_column:
@@ -361,6 +447,7 @@ def render_match_history(
             search_submitted = st.form_submit_button(
                 "Search",
                 key="history_search_submit",
+                icon=":material/search:",
                 width="stretch",
             )
     if search_submitted:
@@ -421,7 +508,10 @@ def render_match_history(
             f"{'match' if len(filtered_records) == 1 else 'matches'}"
         )
         for record in visible_records:
-            with st.container(border=True):
+            with st.container(
+                border=True,
+                key=f"history_record_card_{record['id']}",
+            ):
                 summary, action = st.columns(
                     [4, 1], vertical_alignment="center"
                 )

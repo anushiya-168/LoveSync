@@ -259,7 +259,8 @@ def _prepare_birthplace(participant: str, city: str) -> None:
     if st.session_state[f"{participant}_birthplace_candidates"]:
         return
 
-    candidates = find_birthplaces(city)
+    with st.spinner(f"Resolving {participant}'s birth city..."):
+        candidates = find_birthplaces(city)
     if len(candidates) == 1:
         st.session_state[f"{participant}_birthplace"] = candidates[0]
         return
@@ -335,8 +336,11 @@ def _render_birthplace_confirmation() -> None:
     if not st.session_state.get("birthplace_selection_needed"):
         return
 
-    with st.container(border=True):
-        st.subheader("Confirm birthplaces")
+    with st.container(border=True, key="birthplace_confirmation"):
+        st.subheader(
+            "Confirm birthplaces",
+            icon=":material/location_on:",
+        )
         st.caption(
             "Choose a result for each participant with multiple matches. "
             "If you change a city, submit Explore compatibility again first."
@@ -364,8 +368,10 @@ def _render_birthplace_confirmation() -> None:
         st.button(
             "Confirm Birthplaces",
             type="primary",
+            icon=":material/check_circle:",
             on_click=_confirm_birthplaces,
             key="confirm_birthplaces_button",
+            width="stretch",
         )
 
 
@@ -394,18 +400,21 @@ def _clear_report_state() -> None:
 
 def _render_participant_form() -> None:
     """Render a batched, two-card form for participant details."""
-    st.subheader("Start with the two of you", anchor="analysis")
-    st.caption(
-        "Names and birth details are used for this analysis only. Birth city "
-        "names are sent to Photon, using OpenStreetMap data, to resolve "
-        "coordinates; successful lookups are cached in memory while the app "
-        "process is running. "
-        "Match history stores scores and timestamps, not personal details."
+    st.subheader(
+        "Tell us about both of you",
+        anchor="analysis",
+        icon=":material/favorite:",
     )
     st.caption(
-        "Enter just a city name, for example Palani, Coimbatore, Chennai, "
-        "Salem, Madurai, Tiruppur, Mumbai, or London. If multiple places "
-        "match, choose the correct city, state or province, and country."
+        "Birth details are used for this analysis only. Names and birth "
+        "details are not saved to match history, and using the same "
+        "birthplace for both participants is completely fine."
+    )
+    st.caption(
+        "Enter a city name only. Examples: Palani, Coimbatore, Chennai, "
+        "Salem, Madurai, Tiruppur, Mumbai, or London. City names are sent "
+        "to Photon to resolve coordinates and timezone; successful lookups "
+        "are cached while the app is running."
     )
     if st.session_state.get("birthplace_selection_needed"):
         st.info(
@@ -421,8 +430,11 @@ def _render_participant_form() -> None:
     with st.form("participant_form", enter_to_submit=False):
         first_column, second_column = st.columns(2, gap="large")
         with first_column:
-            with st.container(border=True):
-                st.subheader("First participant")
+            with st.container(border=True, key="participant_one_card"):
+                st.subheader(
+                    "Participant 1",
+                    icon=":material/person:",
+                )
                 st.text_input(
                     "Name",
                     value=st.session_state["first_name"],
@@ -431,26 +443,32 @@ def _render_participant_form() -> None:
                     required=True,
                     key="first_name_input",
                 )
-                st.date_input(
-                    "Date of birth",
-                    value=st.session_state["first_birth_date"],
-                    min_value=_MIN_BIRTH_DATE,
-                    max_value=_MAX_BIRTH_DATE,
-                    format="YYYY-MM-DD",
-                    required=True,
-                    key="first_birth_date_input",
+                birth_date_column, birth_time_column = st.columns(
+                    2,
+                    gap="small",
                 )
-                st.time_input(
-                    "Exact local birth time (optional)",
-                    value=None,
-                    step=1,
-                    format="24h",
-                    key="first_birth_time_input",
-                )
-                st.checkbox(
-                    "I don't know my birth time",
-                    key="first_birth_time_unknown_input",
-                )
+                with birth_date_column:
+                    st.date_input(
+                        "Date of birth",
+                        value=st.session_state["first_birth_date"],
+                        min_value=_MIN_BIRTH_DATE,
+                        max_value=_MAX_BIRTH_DATE,
+                        format="YYYY-MM-DD",
+                        required=True,
+                        key="first_birth_date_input",
+                    )
+                with birth_time_column:
+                    st.time_input(
+                        "Exact birth time (optional)",
+                        value=None,
+                        step=1,
+                        format="24h",
+                        key="first_birth_time_input",
+                    )
+                    st.checkbox(
+                        "I don't know my birth time",
+                        key="first_birth_time_unknown_input",
+                    )
                 st.selectbox(
                     "Known Rasi (optional)",
                     RASI_NAMES,
@@ -479,8 +497,11 @@ def _render_participant_form() -> None:
                     ),
                 )
         with second_column:
-            with st.container(border=True):
-                st.subheader("Second participant")
+            with st.container(border=True, key="participant_two_card"):
+                st.subheader(
+                    "Participant 2",
+                    icon=":material/person:",
+                )
                 st.text_input(
                     "Name",
                     value=st.session_state["second_name"],
@@ -489,26 +510,32 @@ def _render_participant_form() -> None:
                     required=True,
                     key="second_name_input",
                 )
-                st.date_input(
-                    "Date of birth",
-                    value=st.session_state["second_birth_date"],
-                    min_value=_MIN_BIRTH_DATE,
-                    max_value=_MAX_BIRTH_DATE,
-                    format="YYYY-MM-DD",
-                    required=True,
-                    key="second_birth_date_input",
+                birth_date_column, birth_time_column = st.columns(
+                    2,
+                    gap="small",
                 )
-                st.time_input(
-                    "Exact local birth time (optional)",
-                    value=None,
-                    step=1,
-                    format="24h",
-                    key="second_birth_time_input",
-                )
-                st.checkbox(
-                    "I don't know my birth time",
-                    key="second_birth_time_unknown_input",
-                )
+                with birth_date_column:
+                    st.date_input(
+                        "Date of birth",
+                        value=st.session_state["second_birth_date"],
+                        min_value=_MIN_BIRTH_DATE,
+                        max_value=_MAX_BIRTH_DATE,
+                        format="YYYY-MM-DD",
+                        required=True,
+                        key="second_birth_date_input",
+                    )
+                with birth_time_column:
+                    st.time_input(
+                        "Exact birth time (optional)",
+                        value=None,
+                        step=1,
+                        format="24h",
+                        key="second_birth_time_input",
+                    )
+                    st.checkbox(
+                        "I don't know my birth time",
+                        key="second_birth_time_unknown_input",
+                    )
                 st.selectbox(
                     "Known Rasi (optional)",
                     RASI_NAMES,
@@ -540,6 +567,7 @@ def _render_participant_form() -> None:
             "Explore compatibility",
             type="primary",
             width="stretch",
+            icon=":material/auto_awesome:",
             on_click=_save_participants,
         )
     _render_birthplace_confirmation()
@@ -565,24 +593,25 @@ def _create_report(
     """Calculate once on an explicit action and persist score summaries."""
     _clear_report_state()
     try:
-        bundle = build_compatibility_report(
-            first_name,
-            second_name,
-            first_birth_date,
-            second_birth_date,
-            first_birth_time,
-            second_birth_time,
-            first_birth_city,
-            None,
-            second_birth_city,
-            None,
-            first_dst_fold=first_dst_fold,
-            second_dst_fold=second_dst_fold,
-            first_known_rasi=first_known_rasi,
-            second_known_rasi=second_known_rasi,
-            first_birthplace=first_birthplace,
-            second_birthplace=second_birthplace,
-        )
+        with st.spinner("Preparing your compatibility overview..."):
+            bundle = build_compatibility_report(
+                first_name,
+                second_name,
+                first_birth_date,
+                second_birth_date,
+                first_birth_time,
+                second_birth_time,
+                first_birth_city,
+                None,
+                second_birth_city,
+                None,
+                first_dst_fold=first_dst_fold,
+                second_dst_fold=second_dst_fold,
+                first_known_rasi=first_known_rasi,
+                second_known_rasi=second_known_rasi,
+                first_birthplace=first_birthplace,
+                second_birthplace=second_birthplace,
+            )
     except (TypeError, ValueError) as exc:
         st.session_state["participants_error"] = (
             f"Could not calculate compatibility: {exc}"
@@ -613,7 +642,7 @@ def _create_report(
 
 def _render_report(bundle: CompatibilityBundle) -> None:
     """Render the name score, insights, Janma Rasis, and PDF export."""
-    st.divider()
+    st.space("large")
     render_result_summary(bundle)
     render_compatibility_charts(
         bundle.insights.engine_scores,
@@ -643,7 +672,7 @@ def _render_report(bundle: CompatibilityBundle) -> None:
 def main() -> None:
     """Configure and run the LoveSync Streamlit application."""
     st.set_page_config(
-        page_title="LoveSync | Compatibility Explorer",
+        page_title="LoveSync | Cosmic Connection",
         page_icon=":material/favorite:",
         layout="wide",
         initial_sidebar_state="collapsed",
@@ -661,6 +690,10 @@ def main() -> None:
             "Local history stores the name score and timestamp only. "
             "Names and birth details are not saved."
         )
+        st.caption(
+            "Birth city names are sent to Photon to resolve coordinates and "
+            "timezone. Resolved details are used only for the current report."
+        )
 
     _render_participant_form()
 
@@ -668,7 +701,7 @@ def main() -> None:
     if isinstance(bundle, CompatibilityBundle):
         _render_report(bundle)
 
-    st.divider()
+    st.space("large")
     render_match_history(st.session_state["database"])
 
 

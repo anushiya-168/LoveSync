@@ -11,15 +11,15 @@ buttonRadius = "full"
 showWidgetBorder = true
 showSidebarBorder = true
 paddingTop = "1.5rem"
-paddingBottom = "3rem"
+paddingBottom = "3.5rem"
 
 [theme.light]
-primaryColor = "#8E4967"
-backgroundColor = "#FFFAF8"
-secondaryBackgroundColor = "#F5EFF7"
+primaryColor = "#854765"
+backgroundColor = "#FFFAFC"
+secondaryBackgroundColor = "#F6F0FA"
 textColor = "#3D2D3B"
-linkColor = "#783E5B"
-borderColor = "#E5D6E6"
+linkColor = "#763B59"
+borderColor = "#E8DCEB"
 chartCategoricalColors = [
     "#8E4967",
     "#77628E",

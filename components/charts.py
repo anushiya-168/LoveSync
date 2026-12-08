@@ -17,6 +17,8 @@ def render_compatibility_charts(
     trait_scores: Optional[Mapping[str, int]] = None,
 ) -> None:
     """Render responsive component-score and personality-trait charts."""
+    is_dark_theme = st.context.theme.type == "dark"
+    foreground = "#F7EDF2" if is_dark_theme else "#514454"
     if engine_scores:
         labels = {
             "love": "Name",
@@ -47,6 +49,7 @@ def render_compatibility_charts(
             margin={"l": 16, "r": 16, "t": 28, "b": 12},
             bargap=0.38,
             showlegend=False,
+            font={"color": foreground},
             paper_bgcolor="rgba(0,0,0,0)",
             plot_bgcolor="rgba(0,0,0,0)",
             yaxis={
@@ -58,8 +61,14 @@ def render_compatibility_charts(
             },
             xaxis={"showgrid": False, "zeroline": False},
         )
-        with st.container(border=True):
-            st.subheader("Compatibility by perspective")
+        with st.container(
+            border=True,
+            key="compatibility_chart_card",
+        ):
+            st.subheader(
+                "Compatibility by perspective",
+                icon=":material/bar_chart:",
+            )
             st.plotly_chart(
                 figure,
                 width="stretch",
@@ -92,6 +101,7 @@ def render_compatibility_charts(
             height=390,
             margin={"l": 54, "r": 54, "t": 42, "b": 42},
             showlegend=False,
+            font={"color": foreground},
             paper_bgcolor="rgba(0,0,0,0)",
             plot_bgcolor="rgba(0,0,0,0)",
             polar={
@@ -109,8 +119,14 @@ def render_compatibility_charts(
                 },
             },
         )
-        with st.container(border=True):
-            st.subheader("Personality alignment")
+        with st.container(
+            border=True,
+            key="personality_chart_card",
+        ):
+            st.subheader(
+                "Personality alignment",
+                icon=":material/insights:",
+            )
             st.plotly_chart(
                 figure,
                 width="stretch",

@@ -189,6 +189,9 @@ def test_streamlit_app_submits_and_saves_report(tmp_path, monkeypatch):
         "Explore compatibility" in element.label
         for element in app.form_submit_button
     )
+    assert {"Participant 1", "Participant 2"} <= {
+        header.value for header in app.subheader
+    }
     assert len(app.segmented_control) == 0
     assert len(app.progress) == 0
     assert len(app.date_input) == 2
