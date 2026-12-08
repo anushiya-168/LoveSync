@@ -46,11 +46,11 @@
 - **Plotly 7.2.0** for compatibility and personality charts
 - **SQLite** via Python's standard-library `sqlite3` module
 - **ReportLab 5.1.3** for PDF generation
-- **pytest 9.2.0** for the test suite
+- **pytest 9.2.0** for development and tests, installed from `requirements-dev.txt`
 - **geopy 2.4.1**, **pyswisseph3 0.1.0**, and **timezonefinder 6.5.9** for
   birthplace lookup, astronomical calculations, and timezone resolution
 
-The project pins its dependencies in [`requirements.txt`](requirements.txt). Install them into a virtual environment as described below.
+Production dependencies are pinned in [`requirements.txt`](requirements.txt). Development and test dependencies are in [`requirements-dev.txt`](requirements-dev.txt), which also installs the production dependencies.
 
 ## Screenshots
 
@@ -68,6 +68,7 @@ Screenshots are not currently included in the repository. Add captures under `do
 LoveSync/
 ├── app.py                          # Streamlit entry point and workflow
 ├── requirements.txt                # Pinned Python dependencies
+├── requirements-dev.txt            # Test dependencies plus production dependencies
 ├── .gitignore                      # Ignores local databases and generated files
 ├── .streamlit/
 │   └── config.toml                 # Light and dark theme configuration
@@ -122,7 +123,7 @@ If PowerShell does not allow activation, use the virtual environment's Python ex
 
 ```powershell
 python -m pip install --upgrade pip
-python -m pip install -r requirements.txt
+python -m pip install -r requirements-dev.txt
 ```
 
 ## Run the application
