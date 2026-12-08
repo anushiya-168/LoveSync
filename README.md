@@ -136,6 +136,16 @@ python -m streamlit run app.py
 
 Open the local URL printed by Streamlit in your browser. Enter both participants' names, birth dates, birth cities, and birth countries. Enter exact local birth times if available, or select **I don't know my birth time**. Optionally select a Rasi if it is already known, then choose **Explore compatibility**.
 
+## Deploy on Streamlit Community Cloud
+
+Set the app's Python version to **3.12** before deploying:
+
+1. Open the app's settings in Streamlit Community Cloud and select **Advanced settings**.
+2. Set **Python version** to **3.12** and save.
+3. Let Community Cloud rebuild the app.
+
+LoveSync's pinned dependencies are verified for Python 3.12. In particular, `timezonefinder==6.5.9` and its `cffi==1.17.1` dependency provide Linux CPython 3.12 wheels. Python 3.14 does not have compatible wheels for these pinned versions, so pip attempts a source build; Community Cloud's image lacks the `ffi.h` header needed by that build.
+
 ## Run the tests
 
 Run the complete test suite from the project directory:
