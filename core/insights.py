@@ -6,13 +6,12 @@ from dataclasses import dataclass
 from typing import Dict, Mapping, Optional, Sequence, Tuple, Union
 
 from core.personality import PersonalityCompatibilityResult
-from core.zodiac import ZodiacCompatibilityResult
+from core.vedic_astrology import JanmaRasiComparison, RASI_NAMES
 
 
 EngineResult = Union[
     Mapping[str, object],
     PersonalityCompatibilityResult,
-    ZodiacCompatibilityResult,
 ]
 OptionalEngineResult = Optional[EngineResult]
 
@@ -51,25 +50,25 @@ class RelationshipInsightsResult:
 
 
 class RelationshipInsights:
-    """Generate deterministic, non-scientific insights from three engines.
+    """Generate descriptive insights from available scored engines.
 
     Inputs may be the engines' result dataclasses or their ``to_dict()``
-    representations. A missing engine is reported and excluded from the
-    overall average; malformed or out-of-range results raise clear errors.
+    representations. Janma Rasis are included as unscored astronomical
+    details; no traditional Vedic compatibility rules are inferred.
     """
 
-    ENGINE_NAMES = ("love", "personality", "zodiac")
+    ENGINE_NAMES = ("love", "personality")
     DISCLAIMER = (
-        "Compatibility scores and zodiac interpretations are for "
-        "entertainment and reflection only; they do not scientifically "
-        "predict relationship success."
+        "Name and personality scores are for entertainment and reflection "
+        "only. Janma Rasis use Lahiri sidereal Moon positions; no traditional "
+        "Vedic compatibility score is calculated."
     )
 
     def analyze(
         self,
         love_result: OptionalEngineResult,
         personality_result: OptionalEngineResult,
-        zodiac_result: OptionalEngineResult,
+        rasi_result: Optional[Union[Mapping[str, object], JanmaRasiComparison]],
         names: Optional[Sequence[str]] = None,
     ) -> RelationshipInsightsResult:
         """Combine available engine results into a complete insight report.
@@ -77,12 +76,12 @@ class RelationshipInsights:
         Args:
             love_result: Result from ``LoveCalculator.calculate`` or mapping.
             personality_result: Personality result dataclass or mapping.
-            zodiac_result: Zodiac result dataclass or mapping.
+            rasi_result: Two calculated Janma Rasis, without a score.
             names: Optional pair of display names for personalized wording.
 
         Returns:
-            A dashboard-ready result. Missing engines are excluded from the
-            average and clearly listed.
+            A dashboard-ready summary. Unscored Rasis are displayed as
+            astronomical details and are not included in the score average.
 
         Raises:
             TypeError: If a result, score, or names argument has an invalid type.
@@ -93,8 +92,8 @@ class RelationshipInsights:
             "personality": self._read_result(
                 personality_result, "personality"
             ),
-            "zodiac": self._read_result(zodiac_result, "zodiac"),
         }
+        rasi_pair = self._read_rasi_result(rasi_result)
         display_names = self._validate_names(names)
         love_data = normalized["love"]
         if names is None and love_data is not None and "names" in love_data:
@@ -127,10 +126,9 @@ class RelationshipInsights:
             preference_differences,
             missing,
             display_names,
+            rasi_pair,
         )
-        summary = self._summary(
-            overall_score, missing, display_names
-        )
+        summary = self._summary(overall_score, missing, display_names)
 
         return RelationshipInsightsResult(
             overall_score=overall_score,
@@ -225,19 +223,56 @@ class RelationshipInsights:
                     raise TypeError("Personality trait names must be strings.")
                 cls._validate_score(trait_score, f"trait {trait}")
             result_data["trait_scores"] = dict(trait_scores)
-        elif engine_name == "zodiac":
-            for field in ("strengths", "challenges"):
-                cls._validate_string_collection(
-                    result_data, field, engine_name
-                )
-            for field in ("explanation", "elemental_similarity"):
-                value = result_data.get(field)
-                if value is not None and not isinstance(value, str):
-                    raise TypeError(
-                        f"Zodiac {field} must be a string when provided."
-                    )
-
         return result_data
+
+    @staticmethod
+    def _read_rasi_result(
+        result: Optional[Union[Mapping[str, object], JanmaRasiComparison]],
+    ) -> Optional[
+        Tuple[Tuple[Optional[str], Tuple[str, ...], str], ...]
+    ]:
+        """Validate confirmed or possible Janma Rasis without scoring them."""
+        if result is None:
+            return None
+        data = result.to_dict() if isinstance(result, JanmaRasiComparison) else result
+        if not isinstance(data, Mapping):
+            raise TypeError("Janma Rasi result must be a mapping.")
+
+        participants = []
+        for participant in ("first", "second"):
+            details = data.get(participant)
+            if not isinstance(details, Mapping):
+                raise ValueError(
+                    f"Janma Rasi result is missing {participant} participant."
+                )
+            sign = details.get("janma_rasi")
+            possible = details.get("possible_rasis", ())
+            source = details.get("source", "exact")
+            if not isinstance(possible, Sequence) or isinstance(
+                possible, (str, bytes)
+            ):
+                raise TypeError("Possible Janma Rasis must be a sequence.")
+            if any(
+                not isinstance(item, str) or item not in RASI_NAMES
+                for item in possible
+            ):
+                raise ValueError("A possible Janma Rasi is invalid.")
+            if sign is not None and (
+                not isinstance(sign, str) or sign not in RASI_NAMES
+            ):
+                raise ValueError(
+                    f"{participant.title()} participant has an invalid "
+                    "Janma Rasi."
+                )
+            if not isinstance(source, str):
+                raise TypeError("Janma Rasi source must be a string.")
+            if sign is None and not possible:
+                raise ValueError(
+                    f"{participant.title()} participant has no Janma Rasi "
+                    "or possible signs."
+                )
+            participants.append((sign, tuple(possible), source))
+        return participants[0], participants[1]
 
     @staticmethod
     def _validate_score(value: object, label: str) -> None:
@@ -281,14 +316,6 @@ class RelationshipInsights:
                 if not any(label == trait for _, label in candidates):
                     candidates.append((100, trait))
 
-        zodiac = results.get("zodiac")
-        if zodiac is not None:
-            for strength in zodiac.get("strengths", ()):
-                candidates.append((zodiac["score"], strength))
-            similarity = zodiac.get("elemental_similarity")
-            if similarity:
-                candidates.append((zodiac["score"], similarity))
-
         love = results.get("love")
         if love is not None:
             candidates.append((love["score"], "Name-based connection"))
@@ -306,21 +333,6 @@ class RelationshipInsights:
         personality = results.get("personality")
         if personality is not None:
             differences.extend(personality.get("differing_traits", ()))
-
-        zodiac = results.get("zodiac")
-        if zodiac is not None:
-            element1 = zodiac.get("element1")
-            element2 = zodiac.get("element2")
-            if element1 and element2 and element1 != element2:
-                differences.append(
-                    f"Different elemental styles ({element1} and {element2})"
-                )
-            if zodiac.get("modality1") and zodiac.get("modality2"):
-                if zodiac["modality1"] != zodiac["modality2"]:
-                    differences.append(
-                        "Different approaches to pace and decision-making"
-                    )
-            differences.extend(zodiac.get("challenges", ()))
 
         return cls._unique(differences)
 
@@ -348,13 +360,6 @@ class RelationshipInsights:
                     f"what each of you needs around {trait.lower()}."
                 )
 
-        zodiac = results.get("zodiac")
-        if zodiac is not None and zodiac.get("challenges"):
-            suggestions.append(
-                f"{first} and {second}: use the zodiac contrast as a "
-                "conversation prompt, and ask before assuming preferences."
-            )
-
         if not suggestions and differences:
             suggestions.append(
                 f"{first} and {second}: choose one difference to discuss "
@@ -376,6 +381,9 @@ class RelationshipInsights:
         differences: Sequence[str],
         missing: Sequence[str],
         names: Tuple[str, str],
+        rasi_pair: Optional[
+            Tuple[Tuple[Optional[str], Tuple[str, ...], str], ...]
+        ],
     ) -> Tuple[Tuple[str, ...], Tuple[str, ...], Tuple[str, ...]]:
         """Generate positive, neutral, and improvement-focused statements."""
         first, second = names
@@ -401,25 +409,42 @@ class RelationshipInsights:
                 if insight not in positive:
                     neutral.append(insight)
 
-        zodiac = results.get("zodiac")
-        if zodiac is not None:
-            for text in (
-                zodiac.get("explanation"),
-                zodiac.get("elemental_similarity"),
-            ):
-                if text and text not in neutral:
-                    neutral.append(text)
+        if rasi_pair is not None:
+            first_rasi, second_rasi = rasi_pair
+            if first_rasi[0] is not None and second_rasi[0] is not None:
+                neutral.append(
+                    f"Basic Rasi compatibility result (unscored): "
+                    f"{first_rasi[0]} and {second_rasi[0]}. No traditional "
+                    "Vedic porutham score or full Kundali match is provided."
+                )
+            else:
+                uncertain = []
+                for label, details in (
+                    ("First participant", first_rasi),
+                    ("Second participant", second_rasi),
+                ):
+                    if details[0] is None:
+                        uncertain.append(
+                            f"{label}: {', '.join(details[1])}"
+                        )
+                neutral.append(
+                    "Exact Janma Rasi cannot be confirmed without birth "
+                    "time for: "
+                    + "; ".join(uncertain)
+                    + ". The name-based score is separate and remains "
+                    "available."
+                )
 
         if overall_score is not None:
             neutral.append(
-                f"The available engine scores average {overall_score}/100; "
+                f"The available name and personality scores average "
+                f"{overall_score}/100; "
                 "use the component details for context rather than treating "
                 "the number as a prediction."
             )
         else:
             neutral.append(
-                "No engine results are available yet, so an overall "
-                "compatibility summary cannot be calculated."
+                "No scored name or personality results are available yet."
             )
 
         if differences:
@@ -429,8 +454,9 @@ class RelationshipInsights:
             )
         if missing:
             improvement.append(
-                "Complete the missing " + ", ".join(missing)
-                + " assessment(s) for a fuller, more balanced overview."
+                "The following perspectives were not included: "
+                + ", ".join(missing)
+                + ". This overview is partial."
             )
         if not improvement:
             improvement.append(
@@ -454,8 +480,8 @@ class RelationshipInsights:
         first, second = names
         if overall_score is None:
             return (
-                f"No compatibility results are available for {first} and "
-                f"{second} yet. Add engine results to create a summary."
+                f"No name or personality scores are available for {first} "
+                f"and {second} yet."
             )
         if overall_score >= 80:
             outlook = "The available results highlight several promising areas."
@@ -472,6 +498,7 @@ class RelationshipInsights:
         if missing:
             outlook += " This overview is partial."
         return (
-            f"{first} and {second}: {outlook} The score is a descriptive "
-            "summary of these tools, not a prediction of relationship success."
+            f"{first} and {second}: {outlook} Name and personality scores "
+            "are separate from the unscored Janma Rasi details and are not "
+            "predictions of relationship success."
         )

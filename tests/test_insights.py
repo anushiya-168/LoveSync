@@ -5,7 +5,12 @@ import pytest
 from core.calculator import LoveCalculator
 from core.insights import RelationshipInsights, RelationshipInsightsResult
 from core.personality import PersonalityMatcher
-from core.zodiac import ZodiacMatcher
+
+
+_RASI_COMPARISON = {
+    "first": {"janma_rasi": "Mesham"},
+    "second": {"janma_rasi": "Meenam"},
+}
 
 
 @pytest.fixture
@@ -19,41 +24,39 @@ def engine_results():
     personality = PersonalityMatcher().calculate_compatibility(
         answers1, answers2, "Alex", "Jordan"
     )
-    zodiac = ZodiacMatcher.calculate_compatibility(
-        date(1990, 3, 21), date(1992, 7, 23)
-    )
-    return love, personality, zodiac
+    return love, personality, _RASI_COMPARISON
 
 
 def test_combines_all_engine_results(engine_results):
-    love, personality, zodiac = engine_results
+    love, personality, rasi_comparison = engine_results
     result = RelationshipInsights().analyze(
-        love, personality, zodiac, ("Alex", "Jordan")
+        love, personality, rasi_comparison, ("Alex", "Jordan")
     )
 
     assert isinstance(result, RelationshipInsightsResult)
     assert result.engine_scores == {
         "love": love["score"],
         "personality": personality.score,
-        "zodiac": zodiac.score,
     }
     assert result.overall_score == round(
-        sum(result.engine_scores.values()) / 3
+        sum(result.engine_scores.values()) / 2
     )
     assert result.strongest_areas
     assert result.suggestions
     assert result.positive_insights
     assert result.neutral_insights
     assert result.improvement_insights
-    assert "scientifically" in result.disclaimer
+    assert "no traditional vedic compatibility score" in (
+        result.disclaimer.casefold()
+    )
 
 
 def test_supports_engine_dataclasses_and_mapping_results(engine_results):
-    love, personality, zodiac = engine_results
+    love, personality, rasi_comparison = engine_results
     converted = RelationshipInsights().analyze(
         love,
         personality.to_dict(),
-        zodiac.to_dict(),
+        rasi_comparison,
     )
 
     assert converted.overall_score is not None
@@ -61,11 +64,11 @@ def test_supports_engine_dataclasses_and_mapping_results(engine_results):
 
 
 def test_missing_engine_is_reported_and_excluded_from_average(engine_results):
-    love, _, zodiac = engine_results
-    result = RelationshipInsights().analyze(love, None, zodiac)
+    love, _, rasi_comparison = engine_results
+    result = RelationshipInsights().analyze(love, None, rasi_comparison)
 
     assert result.missing_engines == ("personality",)
-    assert result.overall_score == round((love["score"] + zodiac.score) / 2)
+    assert result.overall_score == love["score"]
     assert any("personality" in insight for insight in result.improvement_insights)
     assert "partial" in result.summary
 
@@ -74,8 +77,8 @@ def test_all_missing_results_return_clear_unavailable_report():
     result = RelationshipInsights().analyze(None, None, None)
 
     assert result.overall_score is None
-    assert result.missing_engines == ("love", "personality", "zodiac")
-    assert "No compatibility results" in result.summary
+    assert result.missing_engines == ("love", "personality")
+    assert "No name or personality scores" in result.summary
     assert result.suggestions
 
 
@@ -106,14 +109,10 @@ def test_invalid_personality_detail_is_rejected():
         RelationshipInsights().analyze(None, invalid, None)
 
 
-def test_invalid_zodiac_detail_is_rejected():
-    invalid = {
-        "score": 80,
-        "strengths": "not-a-sequence-of-insights",
-        "challenges": [],
-    }
+def test_invalid_janma_rasi_detail_is_rejected():
+    invalid = {"first": {"janma_rasi": "Aries"}}
 
-    with pytest.raises(TypeError, match="strengths"):
+    with pytest.raises(ValueError, match="invalid Janma Rasi"):
         RelationshipInsights().analyze(None, None, invalid)
 
 
@@ -139,16 +138,19 @@ def test_preference_differences_create_personalized_suggestions():
     assert result.improvement_insights
 
 
-def test_zodiac_details_inform_strengths_and_differences(engine_results):
-    _, _, zodiac = engine_results
-    result = RelationshipInsights().analyze(None, None, zodiac)
+def test_janma_rasi_is_reported_without_a_compatibility_score(engine_results):
+    _, _, rasi_comparison = engine_results
+    result = RelationshipInsights().analyze(None, None, rasi_comparison)
 
-    assert result.strongest_areas
+    assert result.engine_scores == {}
+    assert result.overall_score is None
     assert any(
-        "shared fire energy" in area.lower()
-        for area in result.strongest_areas
+        "Mesham and Meenam" in insight
+        and "No traditional"
+        in insight
+        and "porutham score or full Kundali match" in insight
+        for insight in result.neutral_insights
     )
-    assert result.preference_differences
 
 
 def test_result_is_deterministic_and_dashboard_serializable(engine_results):

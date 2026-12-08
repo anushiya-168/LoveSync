@@ -48,7 +48,7 @@ class _CompatibilityResults(Protocol):
 
     love: object
     personality: object
-    zodiac: object
+    rasi_comparison: object
     insights: object
 
 
@@ -89,9 +89,10 @@ class PDFGenerator:
     """
 
     DISCLAIMER = (
-        "For entertainment and reflection only. Compatibility scores and "
-        "zodiac interpretations are not scientific and do not predict "
-        "relationship outcomes."
+        "Name and personality scores are for entertainment and reflection "
+        "only. Janma Rasis are calculated using Lahiri sidereal Moon "
+        "positions. A basic Rasi comparison is not a porutham score or full "
+        "Kundali match. Unknown birth time can leave the Rasi uncertain."
     )
 
     def __init__(self) -> None:
@@ -239,29 +240,18 @@ class PDFGenerator:
         root = self._to_mapping(results)
         love = self._to_mapping(root.get("love"))
         personality = self._to_mapping(root.get("personality"))
-        zodiac = self._to_mapping(root.get("zodiac"))
+        rasi_comparison = self._to_mapping(root.get("rasi_comparison"))
         insights = self._to_mapping(root.get("insights"))
 
         component_scores = {
             "Name connection": self._component_score(
                 "love", love, insights
             ),
-            "Personality": self._component_score(
-                "personality", personality, insights
-            ),
-            "Zodiac": self._component_score("zodiac", zodiac, insights),
         }
-        overall_score = self._score(insights.get("overall_score"))
-        if overall_score is None:
-            available_scores = [
-                score for score in component_scores.values()
-                if score is not None
-            ]
-            if available_scores:
-                overall_score = round(
-                    sum(available_scores) / len(available_scores)
-                )
-
+        if personality:
+            component_scores["Personality"] = self._component_score(
+                "personality", personality, insights
+            )
         stream = BytesIO()
         document = SimpleDocTemplate(
             stream,
@@ -277,11 +267,10 @@ class PDFGenerator:
             first,
             second,
             report_date,
-            overall_score,
             component_scores,
             love,
             personality,
-            zodiac,
+            rasi_comparison,
             insights,
             document.width,
         )
@@ -297,11 +286,10 @@ class PDFGenerator:
         first_name: str,
         second_name: str,
         report_date: date,
-        overall_score: Optional[int],
         component_scores: Mapping[str, Optional[int]],
         love: Mapping[str, object],
         personality: Mapping[str, object],
-        zodiac: Mapping[str, object],
+        rasi_comparison: Mapping[str, object],
         insights: Mapping[str, object],
         page_width: float,
     ) -> list[Flowable]:
@@ -313,7 +301,7 @@ class PDFGenerator:
                 "small",
             ),
             Spacer(1, 5),
-            self._score_table(overall_score, component_scores, page_width),
+            self._score_table(component_scores, page_width),
             Spacer(1, 7),
         ]
 
@@ -329,54 +317,35 @@ class PDFGenerator:
             "No standout areas are available in this report.",
         )
 
-        personality_strengths = self._strings(
-            personality.get("matching_traits")
-        )
-        self._append_bullets(
-            story,
-            "Personality strengths",
-            personality_strengths,
-            "No shared personality strengths were reported.",
-        )
-        self._append_bullets(
-            story,
-            "Personality differences",
-            self._strings(personality.get("differing_traits")),
-            "No personality differences were reported.",
-        )
+        if personality:
+            self._append_bullets(
+                story,
+                "Personality strengths",
+                self._strings(personality.get("matching_traits")),
+                "No shared personality strengths were reported.",
+            )
+            self._append_bullets(
+                story,
+                "Personality differences",
+                self._strings(personality.get("differing_traits")),
+                "No personality differences were reported.",
+            )
 
-        trait_scores = self._trait_scores(personality.get("trait_scores"))
-        if trait_scores:
-            story.append(self._section("Personality trait scores"))
-            story.append(self._trait_table(trait_scores, page_width))
-            story.append(Spacer(1, 5))
+            trait_scores = self._trait_scores(
+                personality.get("trait_scores")
+            )
+            if trait_scores:
+                story.append(self._section("Personality trait scores"))
+                story.append(self._trait_table(trait_scores, page_width))
+                story.append(Spacer(1, 5))
 
-        zodiac_details = self._zodiac_summary(zodiac)
-        story.append(self._section("Zodiac details"))
+        rasi_details = self._rasi_summary(rasi_comparison)
+        story.append(self._section("Vedic Janma Rasi (Moon sign)"))
         story.append(
             self._paragraph(
-                zodiac_details or "Zodiac details are not available.",
+                rasi_details or "Janma Rasi details are not available.",
                 "body",
             )
-        )
-        elemental_similarity = self._optional_text(
-            zodiac.get("elemental_similarity")
-        )
-        explanation = self._optional_text(zodiac.get("explanation"))
-        for detail in (elemental_similarity, explanation):
-            if detail:
-                story.append(self._paragraph(detail, "body"))
-        self._append_bullets(
-            story,
-            "Zodiac strengths",
-            self._strings(zodiac.get("strengths")),
-            "No zodiac strengths were reported.",
-        )
-        self._append_bullets(
-            story,
-            "Zodiac challenges",
-            self._strings(zodiac.get("challenges")),
-            "No zodiac challenges were reported.",
         )
 
         self._append_bullets(
@@ -440,34 +409,25 @@ class PDFGenerator:
 
     def _score_table(
         self,
-        overall_score: Optional[int],
         component_scores: Mapping[str, Optional[int]],
         page_width: float,
     ) -> Table:
-        labels = ("Overall", *component_scores.keys())
-        scores: tuple[Optional[int], ...] = (
-            overall_score,
-            *component_scores.values(),
-        )
+        labels = tuple(component_scores.keys())
+        scores = tuple(component_scores.values())
         cells = [
             [
-                self._paragraph(labels[0].upper(), "score_label_featured"),
                 *[
                     self._paragraph(label.upper(), "score_label")
-                    for label in labels[1:]
+                    for label in labels
                 ],
             ],
             [
-                self._paragraph(
-                    f"{scores[0]}%" if scores[0] is not None else "N/A",
-                    "score_value_featured",
-                ),
                 *[
                     self._paragraph(
                         f"{score}%" if score is not None else "N/A",
                         "score_value",
                     )
-                    for score in scores[1:]
+                    for score in scores
                 ],
             ],
         ]
@@ -581,6 +541,11 @@ class PDFGenerator:
     def _to_mapping(value: object) -> Mapping[str, object]:
         if isinstance(value, Mapping):
             return value
+        to_dict = getattr(value, "to_dict", None)
+        if callable(to_dict):
+            converted = to_dict()
+            if isinstance(converted, Mapping):
+                return converted
         if is_dataclass(value) and not isinstance(value, type):
             converted = asdict(value)
             if isinstance(converted, Mapping):
@@ -636,25 +601,76 @@ class PDFGenerator:
             and (score := cls._score(raw_score)) is not None
         )
 
-    @staticmethod
-    def _zodiac_summary(zodiac: Mapping[str, object]) -> str:
-        sign1 = zodiac.get("sign1")
-        sign2 = zodiac.get("sign2")
-        element1 = zodiac.get("element1")
-        element2 = zodiac.get("element2")
-        modality1 = zodiac.get("modality1")
-        modality2 = zodiac.get("modality2")
-        if not isinstance(sign1, str) or not isinstance(sign2, str):
+    @classmethod
+    def _rasi_summary(
+        cls,
+        comparison: Mapping[str, object],
+    ) -> str:
+        first = cls._to_mapping(comparison.get("first"))
+        second = cls._to_mapping(comparison.get("second"))
+        if not first or not second:
             return ""
-        first_details = ", ".join(
-            item for item in (element1, modality1) if isinstance(item, str)
+
+        def participant_details(
+            participant: str,
+            details: Mapping[str, object],
+        ) -> str:
+            birth_date = details.get("birth_date", "unavailable")
+            birth_time = details.get("birth_time") or "unknown birth time"
+            city = details.get("city", "unavailable")
+            country = details.get("country", "unavailable")
+            timezone_name = details.get("timezone_name", "unavailable")
+            sign = details.get("janma_rasi")
+            possible_rasis = cls._strings(details.get("possible_rasis"))
+            source = details.get("source")
+            source_labels = {
+                "exact": "calculated from exact birth time",
+                "date_based": "calculated from full local birth date",
+                "manual": "manually selected",
+                "uncertain": "uncertain without exact birth time",
+            }
+            if isinstance(sign, str):
+                rasi_text = sign
+            elif possible_rasis:
+                rasi_text = "uncertain; possible Rasis: " + ", ".join(
+                    possible_rasis
+                )
+            else:
+                rasi_text = "unavailable"
+            source_text = (
+                source_labels.get(source, "source unavailable")
+                if isinstance(source, str)
+                else "source unavailable"
+            )
+            return (
+                f"{participant}: {rasi_text} ({source_text}) · "
+                f"{birth_date} {birth_time} ({timezone_name}) · "
+                f"{city}, {country}"
+            )
+
+        lines = [
+            f"{participant_details('First participant', first)}\n"
+            f"{participant_details('Second participant', second)}"
+        ]
+        if (
+            isinstance(first.get("janma_rasi"), str)
+            and isinstance(second.get("janma_rasi"), str)
+        ):
+            lines.append(
+                "Basic Rasi compatibility result (unscored): "
+                f"{first['janma_rasi']} and {second['janma_rasi']}."
+            )
+        else:
+            lines.append(
+                "An exact Rasi comparison cannot be confirmed for all "
+                "participants without exact birth time or a manually "
+                "confirmed Rasi."
+            )
+        lines.append(
+            "Moon longitude uses Lahiri (Chitrapaksha) ayanamsa. "
+            "No traditional porutham score or full Kundali match is provided."
         )
-        second_details = ", ".join(
-            item for item in (element2, modality2) if isinstance(item, str)
-        )
-        first = f"{sign1} ({first_details})" if first_details else sign1
-        second = f"{sign2} ({second_details})" if second_details else sign2
-        return f"{first} and {second}"
+        return "\n".join(lines)
 
     def _draw_footer(
         self,

@@ -21,7 +21,6 @@ def render_compatibility_charts(
         labels = {
             "love": "Name",
             "personality": "Personality",
-            "zodiac": "Zodiac",
         }
         names = [labels.get(key, key.title()) for key in engine_scores]
         scores = list(engine_scores.values())
@@ -66,6 +65,7 @@ def render_compatibility_charts(
                 width="stretch",
                 config={"displayModeBar": False, "displaylogo": False},
                 key="compatibility_scores_chart",
+                alt=f"Calculated scores for {' and '.join(names)}.",
             )
             st.caption(f"Text summary: {text_summary}.")
 
@@ -116,5 +116,6 @@ def render_compatibility_charts(
                 width="stretch",
                 config={"displayModeBar": False, "displaylogo": False},
                 key="personality_alignment_chart",
+                alt="Personality alignment across assessed relationship traits.",
             )
             st.caption(f"Text summary: {text_summary}.")

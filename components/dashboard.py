@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from datetime import date
+from datetime import date, time
 from pathlib import Path
 from typing import Dict, Mapping, Optional, Tuple
 
@@ -11,8 +11,13 @@ import streamlit as st
 
 from core.calculator import LoveCalculator
 from core.insights import RelationshipInsights, RelationshipInsightsResult
-from core.personality import PersonalityCompatibilityResult, PersonalityMatcher
-from core.zodiac import ZodiacCompatibilityResult, ZodiacMatcher
+from core.personality import PersonalityCompatibilityResult
+from core.geocoding import Birthplace
+from core.vedic_astrology import (
+    BirthChart,
+    JanmaRasiComparison,
+    calculate_birth_chart,
+)
 from database.db_manager import DatabaseManager, DatabaseManagerError
 from reports.pdf_generator import PDFGenerator
 
@@ -24,9 +29,24 @@ class CompatibilityBundle:
     first_name: str
     second_name: str
     love: Dict[str, object]
-    personality: PersonalityCompatibilityResult
-    zodiac: ZodiacCompatibilityResult
+    personality: Optional[PersonalityCompatibilityResult]
+    rasi_comparison: JanmaRasiComparison
     insights: RelationshipInsightsResult
+
+    def to_dict(self) -> Dict[str, object]:
+        """Return report data with nested results in their public formats."""
+        return {
+            "first_name": self.first_name,
+            "second_name": self.second_name,
+            "love": self.love,
+            "personality": (
+                self.personality.to_dict()
+                if self.personality is not None
+                else None
+            ),
+            "rasi_comparison": self.rasi_comparison.to_dict(),
+            "insights": self.insights.to_dict(),
+        }
 
 
 def build_compatibility_report(
@@ -34,25 +54,48 @@ def build_compatibility_report(
     second_name: str,
     first_birth_date: date,
     second_birth_date: date,
-    first_answers: Mapping[str, str],
-    second_answers: Mapping[str, str],
+    first_birth_time: Optional[time],
+    second_birth_time: Optional[time],
+    first_birth_city: str,
+    first_birth_country: Optional[str],
+    second_birth_city: str,
+    second_birth_country: Optional[str],
+    *,
+    first_dst_fold: Optional[int] = None,
+    second_dst_fold: Optional[int] = None,
+    first_known_rasi: Optional[str] = None,
+    second_known_rasi: Optional[str] = None,
+    first_birthplace: Optional[Birthplace] = None,
+    second_birthplace: Optional[Birthplace] = None,
 ) -> CompatibilityBundle:
-    """Run all four compatibility engines and return their combined report."""
+    """Calculate name connection and both participants' Janma Rasis."""
     love_result = LoveCalculator.calculate(first_name, second_name)
-    personality_result = PersonalityMatcher().calculate_compatibility(
-        first_answers,
-        second_answers,
-        first_name,
-        second_name,
-    )
-    zodiac_result = ZodiacMatcher.calculate_compatibility(
+    first_chart = calculate_birth_chart(
         first_birth_date,
+        first_birth_time,
+        first_birth_city,
+        first_birth_country,
+        fold=first_dst_fold,
+        known_rasi=first_known_rasi,
+        selected_birthplace=first_birthplace,
+    )
+    second_chart = calculate_birth_chart(
         second_birth_date,
+        second_birth_time,
+        second_birth_city,
+        second_birth_country,
+        fold=second_dst_fold,
+        known_rasi=second_known_rasi,
+        selected_birthplace=second_birthplace,
+    )
+    rasi_comparison = JanmaRasiComparison(
+        first=first_chart,
+        second=second_chart,
     )
     insights_result = RelationshipInsights().analyze(
         love_result,
-        personality_result,
-        zodiac_result,
+        None,
+        rasi_comparison,
         (first_name, second_name),
     )
 
@@ -60,8 +103,8 @@ def build_compatibility_report(
         first_name=first_name.strip(),
         second_name=second_name.strip(),
         love=love_result,
-        personality=personality_result,
-        zodiac=zodiac_result,
+        personality=None,
+        rasi_comparison=rasi_comparison,
         insights=insights_result,
     )
 
@@ -78,8 +121,7 @@ def render_header() -> None:
             Discover Your Connection
           </h1>
           <p class="lovesync-hero__description">
-            Explore the ways you connect through personality, shared
-            preferences, and zodiac-inspired reflection.
+            Explore a name connection and your Vedic Moon signs.
           </p>
           <a class="lovesync-hero__cta" href="#analysis">Start Analysis</a>
           <div class="lovesync-feature-grid" role="list"
@@ -92,17 +134,17 @@ def render_header() -> None:
               </p>
             </article>
             <article class="lovesync-feature" role="listitem">
-              <p class="lovesync-feature__eyebrow">02 · Personality</p>
-              <h2 class="lovesync-feature__title">Understand your rhythms</h2>
+              <p class="lovesync-feature__eyebrow">02 · Birth details</p>
+              <h2 class="lovesync-feature__title">Find your Janma Rasi</h2>
               <p class="lovesync-feature__copy">
-                Compare communication, values, and everyday preferences.
+                Calculate each sidereal Moon sign using Lahiri ayanamsa.
               </p>
             </article>
             <article class="lovesync-feature" role="listitem">
-              <p class="lovesync-feature__eyebrow">03 · Zodiac</p>
-              <h2 class="lovesync-feature__title">A little cosmic context</h2>
+              <p class="lovesync-feature__eyebrow">03 · Insights</p>
+              <h2 class="lovesync-feature__title">A thoughtful perspective</h2>
               <p class="lovesync-feature__copy">
-                Explore signs, elements, and modalities for reflection.
+                Review shared strengths, differences, and suggestions.
               </p>
             </article>
           </div>
@@ -119,19 +161,14 @@ def _load_stylesheet() -> str:
 
 
 def render_result_summary(bundle: CompatibilityBundle) -> None:
-    """Render overall and per-engine scores."""
+    """Render the separate name-based score and its contextual summary."""
     insights = bundle.insights
     st.subheader("Your connection at a glance")
-    engine_labels = {
-        "love": "Name connection",
-        "personality": "Personality",
-        "zodiac": "Zodiac",
-    }
-    overview, components = st.columns([1, 2], gap="large")
+    overview, context = st.columns([1, 2], gap="large")
     with overview:
         with st.container(border=True):
             st.metric(
-                "Overall compatibility",
+                "Name connection",
                 (
                     f"{insights.overall_score}%"
                     if insights.overall_score is not None
@@ -139,21 +176,9 @@ def render_result_summary(bundle: CompatibilityBundle) -> None:
                 ),
                 border=False,
             )
-            st.caption("A summary of the available perspectives.")
-    with components:
+            st.caption("A playful name-based score, separate from astrology.")
+    with context:
         st.write(insights.summary)
-        score_columns = st.columns(len(engine_labels), gap="small")
-        for column, (engine_name, label) in zip(
-            score_columns, engine_labels.items()
-        ):
-            score = insights.engine_scores.get(engine_name)
-            with column:
-                with st.container(border=True):
-                    st.metric(
-                        label,
-                        f"{score}%" if score is not None else "Not available",
-                        border=False,
-                    )
 
 
 def render_insight_sections(bundle: CompatibilityBundle) -> None:
@@ -204,32 +229,78 @@ def _render_bullets(items: Tuple[str, ...], empty_message: str) -> None:
         st.text(f"• {item}")
 
 
-def render_zodiac_details(bundle: CompatibilityBundle) -> None:
-    """Render zodiac scores, sign details, strengths, and challenges."""
-    result = bundle.zodiac
+def render_janma_rasi_details(bundle: CompatibilityBundle) -> None:
+    """Render confirmed or possible Vedic Moon signs without porutham scores."""
+    comparison = bundle.rasi_comparison
     with st.container(border=True):
-        st.subheader("Zodiac compatibility", icon=":material/auto_awesome:")
-        sign_columns = st.columns(3)
-        with sign_columns[0]:
-            st.metric("First sign", result.sign1, border=False)
-            st.caption(f"{result.element1} · {result.modality1}")
-        with sign_columns[1]:
-            st.metric("Zodiac score", f"{result.score}%", border=False)
-        with sign_columns[2]:
-            st.metric("Second sign", result.sign2, border=False)
-            st.caption(f"{result.element2} · {result.modality2}")
-        st.write(result.elemental_similarity)
-        st.caption(result.explanation)
-        strengths, challenges = st.columns(2, gap="large")
-        with strengths:
-            st.markdown("**Potential strengths**")
-            _render_bullets(result.strengths, "No strengths available.")
-        with challenges:
-            st.markdown("**Potential challenges**")
-            _render_bullets(result.challenges, "No challenges available.")
+        st.subheader("Vedic Janma Rasi", icon=":material/auto_awesome:")
+        sign_columns = st.columns(2)
+        for column, label, chart in (
+            (sign_columns[0], "First participant", comparison.first),
+            (sign_columns[1], "Second participant", comparison.second),
+        ):
+            with column:
+                display_rasi = (
+                    chart.janma_rasi
+                    if chart.janma_rasi is not None
+                    else "Uncertain"
+                )
+                st.metric(label, display_rasi, border=False)
+                st.caption(_rasi_source_label(chart.source))
+                if chart.janma_rasi is None:
+                    st.write(
+                        "Possible Rasis: "
+                        + ", ".join(chart.possible_rasis)
+                    )
+                st.caption(_birth_chart_caption(chart))
+        if comparison.first.is_confirmed and comparison.second.is_confirmed:
+            st.subheader("Basic Rasi compatibility result (unscored)")
+            st.write(
+                f"Both Janma Rasis are confirmed: "
+                f"{comparison.first.janma_rasi} and "
+                f"{comparison.second.janma_rasi}. This result is not a "
+                "porutham score or full Kundali match."
+            )
+        else:
+            st.info(
+                "Without an exact birth time, the Moon can cross a Rasi "
+                "boundary during the local birth date. Possible Rasis are "
+                "shown above; selecting a known Rasi can confirm it. The "
+                "name-based score remains available separately."
+            )
         st.caption(
-            "Zodiac interpretations are for entertainment and reflection only."
+            "Moon signs use Lahiri (Chitrapaksha) sidereal positions. LoveSync "
+            "does not calculate traditional Vedic porutham scores."
         )
+        st.caption(
+            "Birth city is looked up with Photon using OpenStreetMap data; "
+            "coordinates identify the local timezone. © OpenStreetMap "
+            "contributors (ODbL)."
+        )
+
+
+def _birth_chart_caption(chart: BirthChart) -> str:
+    """Format non-sensitive birth details for the results and PDF."""
+    birth_time = (
+        chart.birth_time.strftime("%H:%M:%S")
+        if chart.birth_time is not None
+        else "birth time unknown"
+    )
+    return (
+        f"{chart.birth_date:%B %d, %Y} · {birth_time} "
+        f"({chart.birthplace.timezone_name}) · "
+        f"{chart.birthplace.city}, {chart.birthplace.country}"
+    )
+
+
+def _rasi_source_label(source: str) -> str:
+    labels = {
+        "exact": "Calculated from exact birth time",
+        "date_based": "Calculated from the full local birth date",
+        "manual": "Manually selected by participant",
+        "uncertain": "Uncertain without exact birth time",
+    }
+    return labels.get(source, "Rasi source unavailable")
 
 
 def render_pdf_download(bundle: CompatibilityBundle) -> None:
@@ -355,8 +426,13 @@ def render_match_history(
                     [4, 1], vertical_alignment="center"
                 )
                 with summary:
+                    score_label = (
+                        "Legacy compatibility score"
+                        if record.get("zodiac_score") is not None
+                        else "Name connection"
+                    )
                     st.metric(
-                        "Overall compatibility",
+                        score_label,
                         f"{record['overall_score']}%",
                         border=False,
                     )
@@ -364,13 +440,12 @@ def render_match_history(
                         f"Saved {record['created_at']} · "
                         f"Record #{record['id']}"
                     )
-                    component_columns = st.columns(3)
+                    component_columns = st.columns(2)
                     for column, (label, field) in zip(
                         component_columns,
                         (
                             ("Name", "love_score"),
                             ("Personality", "personality_score"),
-                            ("Zodiac", "zodiac_score"),
                         ),
                     ):
                         with column:
